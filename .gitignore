@@ -1,0 +1,11 @@
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+.zip
+*.tar.gz
+*.o
+obj/
+bin/
