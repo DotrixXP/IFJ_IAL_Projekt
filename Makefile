@@ -9,11 +9,14 @@ SRCS = $(wildcard $(SRC_DIR)/*.c)
 OBJS = $(patsubst $(SRC_DIR)/%.c, $(BIN_DIR)/%.o, $(SRCS))
 DEPS = $(OBJS:.o=.d)
 
-.PHONY: all build test clean
+.PHONY: all build run test clean
 
 all: build
 
 build: $(TARGET)
+
+run: build
+	./$(TARGET) $(ARGS)
 
 $(TARGET): $(OBJS) | $(BIN_DIR)
 ifeq ($(strip $(SRCS)),)
