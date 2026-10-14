@@ -1,6 +1,6 @@
 // scanner.c
 // IFJ_IAL_compiler, 9.10. 2026
-// Authors: Michal Knop (xknopmi00)
+// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00)
 // Standard: C99
 // Lexical Analyzer for IFJ26 language.
 
@@ -8,15 +8,15 @@
 
 #include <stdbool.h>
 #include <stdio.h>
-
+#include <stdint.h>
 /**
  * @brief Strips given input in stdin of all comments and empty lines and
  *        outputs to stdout.
  */
-void StripInput() {
+void strip_input() {
   FILE* fptr = stdin;
-  unsigned int state = 0;
-  int char_read;
+  uint32_t state = 0;
+  int32_t char_read;
   bool has_code = false;
 
   while ((char_read = getc(fptr)) != EOF) {
