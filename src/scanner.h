@@ -4,9 +4,14 @@
 // Standard: C99
 // Header for scanner.c
 
-#ifndef SCANNER_H__
-#define SCANNER_H__
+#ifndef SCANNER_H
+#define SCANNER_H
 
-void strip_input();
+/**
+ * @brief Test function that prints formatted input to stdout
+ *
+ * @todo Delete after testing
+ */
+void buff_test();
 
-#endif  // SCANNER_H__
+#endif  // SCANNER_H
