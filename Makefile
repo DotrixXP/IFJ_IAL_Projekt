@@ -9,7 +9,7 @@ SRCS = $(wildcard $(SRC_DIR)/*.c)
 OBJS = $(patsubst $(SRC_DIR)/%.c, $(BIN_DIR)/%.o, $(SRCS))
 DEPS = $(OBJS:.o=.d)
 
-.PHONY: all build run test clean
+.PHONY: all build run test compile-commands factorial clean
 
 all: build
 
@@ -17,6 +17,15 @@ build: $(TARGET)
 
 run: build
 	./$(TARGET) $(ARGS)
+
+# AI generováno tabou GPT-6 Luna: Přelož kompilátor a spusť ho se zdrojem factorial.scala na stdin.
+factorial: build
+	./$(TARGET) < factorial.scala
+
+# Parse a forced dry run so Bear can generate the database without relying on
+# process tracing permissions.
+compile-commands:
+	$(MAKE) -Bn all $(TEST_TARGET) | bear parse-sh
 
 $(TARGET): $(OBJS) | $(BIN_DIR)
 ifeq ($(strip $(SRCS)),)

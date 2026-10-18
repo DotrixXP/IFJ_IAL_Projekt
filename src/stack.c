@@ -12,26 +12,21 @@
 
 #define STACK_INITIAL_SIZE 10
 
-struct stack_class {
+struct Stack {
     size_t size; // Size of the stack
     size_t top; // Index of the top item
-    stack_item **items; // Array of items
+    StackItem **items; // Array of items
 };
 
-/**
- * @brief Initializes a new stack
- *
- * @return Pointer to the new stack
- */
-stack_class *stack_init() {
-    stack_class *stack = (stack_class *)malloc(sizeof(stack_class));
+Stack *stack_init(void) {
+    Stack *stack = (Stack *)malloc(sizeof(Stack));
     if (stack == NULL) {
         return NULL;
     }
 
     stack->size = STACK_INITIAL_SIZE;
     stack->top = 0;
-    stack->items = (stack_item **)malloc(stack->size * sizeof(stack_item *));
+    stack->items = (StackItem **)malloc(stack->size * sizeof(StackItem *));
     if (stack->items == NULL) {
         free(stack);
         return NULL;
@@ -40,12 +35,7 @@ stack_class *stack_init() {
     return stack;
 }
 
-/**
- * @brief Destroys a stack
- *
- * @param stack Pointer to the stack to destroy
- */
-void stack_destroy(stack_class *stack) {
+void stack_destroy(Stack *stack) {
     if (stack != NULL) {
         for (size_t i = 0; i < stack->top; i++) {
             destroy_stack_item(stack->items[i]);
@@ -56,13 +46,8 @@ void stack_destroy(stack_class *stack) {
     }
 }
 
-/**
- * @brief Creates a new stack item
- *
- * @return Pointer to the new stack item
- */
-stack_item *create_stack_item() {
-    stack_item *item = (stack_item *)malloc(sizeof(stack_item));
+StackItem *create_stack_item() {
+    StackItem *item = (StackItem *)malloc(sizeof(StackItem));
     if (item == NULL) {
         return NULL;
     }
@@ -72,32 +57,20 @@ stack_item *create_stack_item() {
     return item;
 }
 
-/**
- * @brief Destroys a stack item
- *
- * @param item Pointer to the stack item to destroy
- */
-void destroy_stack_item(stack_item *item) {
+void destroy_stack_item(StackItem *item) {
     if (item != NULL) {
         free(item);
     }
 }
 
-/**
- * @brief Pushes an item onto the stack
- *
- * @param stack Pointer to the stack
- * @param item Pointer to the item to push
- * @return true on success, false on error
- */
-bool stack_push(stack_class *stack, stack_item *item) {
+bool stack_push(Stack *stack, StackItem *item) {
     if (stack == NULL || item == NULL) {
         return false;
     }
 
     if (stack->top >= stack->size) {
         size_t new_size = stack->size * 2;
-        stack_item **new_items = (stack_item **)realloc(stack->items, new_size * sizeof(stack_item *));
+        StackItem **new_items = (StackItem **)realloc(stack->items, new_size * sizeof(StackItem *));
         if (new_items == NULL) {
             // TODO decide what here, wipe whole stack?
             return false;
@@ -111,19 +84,21 @@ bool stack_push(stack_class *stack, stack_item *item) {
     return true;
 }
 
-/**
- * @brief Pops an item from the stack
- *
- * @param stack Pointer to the stack
- * @param item Pointer to the item to pop
- * @return true on success, false on error
- */
-bool stack_pop(stack_class *stack, stack_item *item) {
+bool stack_pop(Stack *stack, StackItem *item) {
     if (stack == NULL || item == NULL || stack->top == 0) {
         return false;
     }
 
     *item = *(stack->items[--stack->top]);
     destroy_stack_item(stack->items[stack->top]);
+    return true;
+}
+
+bool stack_peek(const Stack *stack, StackItem *item) {
+    if (stack == NULL || item == NULL || stack->top == 0) {
+        return false;
+    }
+
+    *item = *(stack->items[stack->top - 1]);
     return true;
 }

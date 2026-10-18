@@ -7,256 +7,459 @@
 #include "scanner.h"
 
 #include <ctype.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#define MIN_LINE_LEN 128
-#define MIN_LINE_COUNT 32
+#include "dynamic_string.h"
+#include "utils.h"
 
-/**
- * @typedef txt_buffer
- * @brief Container for source code.
- *
- */
-typedef struct txt_buffer {
-  char *buffer;    // Array containing lines of code separated by '\0' (doesn't
-                   // contain '\n')
-  size_t len;      // Number of chars read
-  size_t max_len;  // Max length of buffer
-  size_t *line_offsets;   // Array of offsets into buffer that point to start of
-                          // every line
-  size_t line_count;      // Number of lines read
-  size_t max_line_count;  // Max number of lines
-} txt_buffer;
+typedef enum {
+  STATE_START,
+  STATE_IDENTIFIER_OR_KEYWORD,
+  STATE_INT,
+  STATE_DOUBLE,
+  STATE_STRING,
+  STATE_LINE_COMMENT,
+  STATE_BLOCK_COMMENT,
+  STATE_SLASH,
+  STATE_ASSIGN,
+  STATE_MAIN,
+  STATE_LESS,
+  STATE_GREATER,
+  STATE_STRING_ESCAPE,
+  STATE_BLOCK_COMMENT_STAR,
 
-/**
- * @brief Appends a character to the buffer. Reallocates buffer if needed.
- *
- * @param buff Pointer to the buffer
- * @param c Character to be appended
- * @return false on reallocation error, true otherwise
- */
-bool buff_append_char(txt_buffer *buff, char c) {
-  if (buff->len + 1 >= buff->max_len) {
-    size_t new_len = (buff->max_len == 0) ? MIN_LINE_LEN : buff->max_len * 2;
-    char *tmp_buff = realloc(buff->buffer, new_len);
-    if (!tmp_buff) return false;
-    buff->buffer = tmp_buff;
-    buff->max_len = new_len;
-  }
-  buff->buffer[buff->len++] = c;
-  return true;
+} ScannerState;
+
+static size_t current_line = 1;
+static size_t current_vertical_pos = 0;
+
+static Token create_token(TokenType type, size_t line, size_t vertical_pos) {
+  Token token;
+  token.type = type;
+  token.line = line;
+  token.vertical_pos = vertical_pos;
+  token.value.int_value = 0;
+  return token;
 }
 
-/**
- * @brief Adds another offset to line_offsets. Reallocates if needed.
- *
- * @param buff Pointer to the buffer
- * @param offset Offset to be appended
- * @return False if reallocation error, else true
- */
-bool buff_append_line(txt_buffer *buff, size_t offset) {
-  if (buff->line_count + 1 >= buff->max_line_count) {
-    size_t new_len =
-        (buff->max_line_count == 0) ? MIN_LINE_COUNT : buff->max_line_count * 2;
-    size_t *tmp_line = realloc(buff->line_offsets, new_len * sizeof(size_t));
-    if (!tmp_line) return false;
-    buff->line_offsets = tmp_line;
-    buff->max_line_count = new_len;
+static int read_character(void) {
+  int character = getchar();
+  if (character != EOF) {
+    current_vertical_pos++;
   }
-  buff->line_offsets[buff->line_count++] = offset;
-  return true;
+  return character;
 }
 
-/**
- * @brief Commits or discards the last written line based on its content
- *
- * @param buff Pointer to the buffer
- * @param line_start Pointer to the start of last written line
- * @param has_code false if the line only contains whitespace characters or
- * comments, true otherwise
- */
-void buff_reached_line_end(txt_buffer *buff, size_t *line_start,
-                           bool *has_code) {
-  if (*has_code) {
-    buff_append_line(buff, *line_start);
-    buff_append_char(buff, '\0');
-
-    *line_start = buff->len;
-    *has_code = false;
-  } else {
-    buff->len = *line_start;
+static void unget_character(int character) {
+  if (character != EOF) {
+    ungetc(character, stdin);
+    current_vertical_pos--;
   }
 }
 
-/**
- * @brief Prints contents of buffer to stdout
- *
- * @param buff Pointer to the buffer
- */
-void buff_print(const txt_buffer *buff) {
-  if (!buff || !buff->buffer || !buff->line_offsets) return;
+static Token create_eol_token(void) {
+  size_t line = current_line;
+  size_t vertical_pos = current_vertical_pos;
 
-  for (size_t i = 0; i < buff->line_count; i++) {
-    const char *line = buff->buffer + buff->line_offsets[i];
-    printf("%s\n", line);
-  }
+  current_line++;
+  current_vertical_pos = 0;
+
+  return create_token(TOKEN_EOL, line, vertical_pos);
 }
 
-/**
- * @brief Buffer destructor
- *
- * @param buff Pointer to the buffer
- */
-void buff_free(txt_buffer *buff) {
-  if (!buff) return;
+Token get_next_token(void) {
+  static ScannerState block_comment_state = STATE_START;
+  ScannerState state = block_comment_state;
+  DynamicString token_buffer;
+  while (1) {
+    int character = read_character();
 
-  free(buff->buffer);
-  free(buff->line_offsets);
-  buff->buffer = NULL;
-  buff->line_offsets = NULL;
-  buff->line_count = 0;
-  buff->max_line_count = 0;
-  buff->len = 0;
-  buff->max_len = 0;
-}
-
-/**
- * @brief Loads source code from stdin, deletes all comments and empty lines
- *
- * @return Buffer containing the stripped code
- *
- * @note FSM in this function was adopted from Michal Knop's solution of IJC DU1
- */
-txt_buffer strip_input() {
-  FILE *fptr = stdin;
-  uint32_t state = 0;
-  int32_t char_read;
-  bool has_code = false;
-
-  size_t line_start = 0;
-
-  txt_buffer buffer;
-  buffer.buffer = NULL;
-  buffer.len = 0;
-  buffer.max_len = 0;
-  buffer.line_offsets = NULL;
-  buffer.line_count = 0;
-  buffer.max_line_count = 0;
-
-  while ((char_read = getc(fptr)) != EOF) {
     switch (state) {
-      case 0:
-        if (char_read == '/')
-          state = 1;
-        else if (char_read == '"') {
-          buff_append_char(&buffer, char_read);
-          has_code = true;
-          state = 6;
-        } else if (char_read == '\'') {
-          buff_append_char(&buffer, char_read);
-          has_code = true;
-          state = 8;
-        } else if (char_read == '\n') {
-          buff_reached_line_end(&buffer, &line_start, &has_code);
-          break;
+      case STATE_START:
+        if (character == EOF) {
+          return create_token(TOKEN_EOF, current_line, current_vertical_pos);
+        }
+
+        if(character > 127) {
+          terminate(ERRROR_LEXICAL, "Non-ASCII character");
+        }
+
+        if (character == ' ') {
+          continue;
+        }
+
+        // Specific tokens
+        if (character == '\n') {
+          current_line++;
+          int comment_vertical_pos = 0;
+          comment_vertical_pos = current_vertical_pos;
+          current_vertical_pos = 0;
+          return create_token(TOKEN_EOL, current_line - 1,
+                              comment_vertical_pos);
+        }
+        if (character == '+') {
+          return create_token(TOKEN_PLUS, current_line, current_vertical_pos);
+        }
+        if (character == '-') {
+          return create_token(TOKEN_MINUS, current_line, current_vertical_pos);
+        }
+        if (character == '*') {
+          return create_token(TOKEN_MULTIPLY, current_line,
+                              current_vertical_pos);
+        }
+        if (character == '(') {
+          return create_token(TOKEN_LPAREN, current_line, current_vertical_pos);
+        }
+        if (character == ')') {
+          return create_token(TOKEN_RPAREN, current_line, current_vertical_pos);
+        }
+        if (character == ',') {
+          return create_token(TOKEN_COMMA, current_line, current_vertical_pos);
+        }
+        if (character == '.') {
+          return create_token(TOKEN_DOT, current_line, current_vertical_pos);
+        }
+        if (character == ';') {
+          return create_token(TOKEN_SEMICOLON, current_line,
+                              current_vertical_pos);
+        }
+        if (character == ':') {
+          return create_token(TOKEN_COLON, current_line, current_vertical_pos);
+        }
+        if (character == '/') {
+          state = STATE_SLASH;
+          continue;
+        }
+
+        if (character == '=') {
+          state = STATE_ASSIGN;
+          continue;
+        }
+
+        if (isdigit(character)) {
+          if (string_new(&token_buffer, 16) != 0) {
+            terminate(INTERNAL_ERROR,
+                      "Failed to allocate memory for token buffer");
+          }
+          if (string_append(&token_buffer, (char[]){character, '\0'}) != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          }
+          state = STATE_INT;
+          continue;
+        }
+
+        if (isalpha(character) || character == '_') {
+          if (string_new(&token_buffer, 16) != 0) {
+            terminate(INTERNAL_ERROR,
+                      "Failed to allocate memory for token buffer");
+          }
+          const char first_char[2] = {character, '\0'};
+          if (string_append(&token_buffer, first_char) != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          }
+          state = STATE_IDENTIFIER_OR_KEYWORD;
+          continue;
+        }
+
+        if (character == '"') {
+          if (string_new(&token_buffer, 16) != 0) {
+            terminate(INTERNAL_ERROR,
+                      "Failed to allocate memory for token buffer");
+          }
+          state = STATE_STRING;
+          continue;
+        }
+
+        if (character == '<') {
+          state = STATE_LESS;
+          continue;
+        }
+
+        if (character == '>') {
+          state = STATE_GREATER;
+          continue;
+        }
+
+        if (character == '@') {
+          state = STATE_MAIN;
+          continue;
+        }
+
+        if (character == '!') {
+          char next_character = read_character();
+          if (next_character == '=') {
+            return create_token(TOKEN_NEQ, current_line, current_vertical_pos);
+          } else {
+            terminate(ERRROR_LEXICAL, "Invalid character after '!'");
+          }
+          continue;
+        }
+
+        terminate(ERRROR_LEXICAL, "Invalid character");
+        break;
+      case STATE_STRING_ESCAPE: {
+        char escape_char;
+
+        switch (character) {
+          case 'n':
+            escape_char = '\n';
+            break;
+          case 'r':
+            escape_char = '\r';
+            break;
+          case 't':
+            escape_char = '\t';
+            break;
+          case '"':
+            escape_char = '"';
+            break;
+          case '\\':
+            escape_char = '\\';
+            break;
+          default:
+            terminate(ERRROR_LEXICAL, "Invalid escape sequence");
+            continue;
+        }
+
+        const char escape_sequence[2] = {escape_char, '\0'};
+        if (string_append(&token_buffer, escape_sequence) != 0) {
+          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+        }
+        state = STATE_STRING;
+        continue;
+      }
+      case STATE_IDENTIFIER_OR_KEYWORD:
+        if (isalnum(character) || character == '_') {
+          const char identifier_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, identifier_part) != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          }
+          continue;
+        }
+        unget_character(character);
+        TokenType type = keyword_token(token_buffer.data);
+        Token token = create_token(type, current_line, current_vertical_pos);
+
+        if (type == TOKEN_IDENTIFIER) {
+          token.value.str_value = token_buffer.data;
         } else {
-          buff_append_char(&buffer, char_read);
-          if (!isspace(char_read)) {
-            has_code = true;
+          string_free(&token_buffer);
+        }
+
+        return token;
+      case STATE_INT:
+        if (isalpha(character)) {
+          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+        }
+
+        if (character == EOF || character == '\n' || character == ' ' ||
+            character == '+' || character == '-' || character == '*' ||
+            character == '/' || character == '(' || character == ')' ||
+            character == ',' || character == ';' || character == ':' ||
+            character == '=' || character == '<' || character == '>' ||
+            character == '!') {
+          unget_character(character);
+          Token token =
+              create_token(TOKEN_LIT_INT, current_line, current_vertical_pos);
+          token.value.int_value = strtoll(token_buffer.data, NULL, 10);
+          string_free(&token_buffer);
+          return token;
+        } else if (character == '.') {
+          state = STATE_DOUBLE;
+          if (string_append(&token_buffer, ".") != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          }
+          continue;
+        } else if (isdigit(character)) {
+          const char int_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, int_part) != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          }
+          continue;
+        } else {
+          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+        }
+
+        continue;
+      case STATE_DOUBLE:
+        if (string_get_last(&token_buffer) == '.') {
+          if (!isdigit(character)) {
+            terminate(ERRROR_LEXICAL, "Invalid character in double literal");
           }
         }
-        break;
 
-      case 1:
-        if (char_read == '*')
-          state = 2;
-        else if (char_read == '/')
-          state = 4;
-        else {
-          buff_append_char(&buffer, '/');
-          has_code = true;
-          state = 0;
-          ungetc(char_read, fptr);
+        if (isalpha(character)) {
+          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
         }
-        break;
 
-      case 2:
-        if (char_read == '*')
-          state = 3;
-        else if (char_read == '\n')
-          buff_reached_line_end(&buffer, &line_start, &has_code);
-        break;
-
-      case 3:
-        if (char_read == '/') {
-          if (has_code) {
-            buff_append_char(&buffer, ' ');
+        if (character == EOF || character == '\n' || character == ' ' ||
+            character == '+' || character == '-' || character == '*' ||
+            character == '/' || character == '(' || character == ')' ||
+            character == ',' || character == '.' || character == ';' ||
+            character == ':' || character == '=' || character == '<' ||
+            character == '>' || character == '!') {
+          unget_character(character);
+          Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
+                                     current_vertical_pos);
+          token.value.fp_value = strtod(token_buffer.data, NULL);
+          string_free(&token_buffer);
+          return token;
+        } else if (isdigit(character)) {
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
           }
-          state = 0;
-        } else if (char_read == '\n')
-          buff_reached_line_end(&buffer, &line_start, &has_code);
-        else if (char_read != '*')
-          state = 2;
-        break;
-
-      case 4:
-        if (char_read == '\\')
-          state = 5;
-        else if (char_read == '\n') {
-          buff_reached_line_end(&buffer, &line_start, &has_code);
-          state = 0;
+          continue;
+        } else {
+          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
         }
-        break;
-
-      case 5:
-        if (char_read != '\\') state = 4;
-        break;
-
-      case 6:
-        if (char_read == '\\') {
-          state = 7;
-        } else if (char_read == '"') {
-          state = 0;
+        continue;
+      case STATE_STRING:
+        if (character == EOF) {
+          terminate(ERRROR_LEXICAL, "Unexpected end of file in string literal");
         }
-        buff_append_char(&buffer, char_read);
-        has_code = true;
-        break;
 
-      case 7:
-        buff_append_char(&buffer, char_read);
-        has_code = true;
-        state = 6;
-        break;
-
-      case 8:
-        if (char_read == '\\') {
-          state = 9;
-        } else if (char_read == '\'') {
-          state = 0;
+        if (character > 127) {
+          terminate(ERRROR_LEXICAL, "Non-ASCII character in string literal");
         }
-        buff_append_char(&buffer, char_read);
-        has_code = true;
-        break;
 
-      case 9:
-        buff_append_char(&buffer, char_read);
-        state = 8;
-        break;
+        if (character == '\n') {
+          terminate(ERRROR_LEXICAL, "Unexpected newline in string literal");
+        }
+
+        if (character == '\\') {
+          state = STATE_STRING_ESCAPE;
+          continue;
+        }
+
+        if (character == '"') {
+          Token token = create_token(TOKEN_LIT_STRING, current_line,
+                                     current_vertical_pos);
+          token.value.str_value = token_buffer.data;
+          return token;
+        }
+
+        const char string_literal_part[2] = {character, '\0'};
+        if (string_append(&token_buffer, string_literal_part) != 0) {
+          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+        }
+
+        continue;
+      case STATE_LINE_COMMENT:
+        if (character == EOF) {
+          return create_token(TOKEN_EOF, current_line, current_vertical_pos);
+        }
+        if (character == '\n') {
+          current_line++;
+          int comment_vertical_pos = 0;
+          comment_vertical_pos = current_vertical_pos;
+          current_vertical_pos = 0;
+          return create_token(TOKEN_EOL, current_line - 1,
+                              comment_vertical_pos);
+        }
+        continue;
+      case STATE_SLASH:
+        if (character == '/') {
+          state = STATE_LINE_COMMENT;
+          continue;
+        } else if (character == '*') {
+          state = STATE_BLOCK_COMMENT;
+          block_comment_state = STATE_BLOCK_COMMENT;
+          continue;
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_DIVIDE, current_line, current_vertical_pos);
+        }
+        continue;
+      case STATE_ASSIGN:
+        if (character == '=') {
+          return create_token(TOKEN_EQ, current_line, current_vertical_pos);
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_ASSIGN, current_line, current_vertical_pos);
+        }
+        continue;
+      case STATE_LESS:
+        if (character == '=') {
+          return create_token(TOKEN_LTE, current_line, current_vertical_pos);
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_LT, current_line, current_vertical_pos);
+        }
+        continue;
+      case STATE_GREATER:
+        if (character == '=') {
+          return create_token(TOKEN_GTE, current_line, current_vertical_pos);
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_GT, current_line, current_vertical_pos);
+        }
+        continue;
+      case STATE_MAIN:
+        if (character == 'm') {
+          int next_char = read_character();
+          if (next_char == 'a') {
+            next_char = read_character();
+            if (next_char == 'i') {
+              next_char = read_character();
+              if (next_char == 'n') {
+                next_char = read_character();
+                if (next_char == EOF || next_char == '\n' || next_char == ' ') {
+                  unget_character(next_char);
+                  return create_token(TOKEN_AT_MAIN, current_line,
+                                      current_vertical_pos);
+                } else {
+                  terminate(ERRROR_LEXICAL,
+                            "Invalid character after '@main' keyword");
+                }
+              }
+            }
+          }
+        } else {
+          terminate(ERRROR_LEXICAL, "Invalid character after '@'");
+        }
+        continue;
+      case STATE_BLOCK_COMMENT:
+        if (character == EOF) {
+          terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
+        }
+        if (character == '*') {
+          state = STATE_BLOCK_COMMENT_STAR;
+          block_comment_state = state;
+          continue;
+        }
+
+        if (character == '\n') {
+          block_comment_state = state;
+          return create_eol_token();
+        }
+        continue;
+      case STATE_BLOCK_COMMENT_STAR:
+        if (character == EOF) {
+          terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
+        }
+
+        if (character == '/') {
+          state = STATE_START;
+          block_comment_state = STATE_START;
+          continue;
+        }
+
+        if (character == '*') {
+          state = STATE_BLOCK_COMMENT_STAR;
+        } else {
+          state = STATE_BLOCK_COMMENT;
+        }
+
+        block_comment_state = state;
+
+        if (character == '\n') {
+          return create_eol_token();
+        }
+        continue;
     }
   }
 
-  buff_reached_line_end(&buffer, &line_start, &has_code);
-  return buffer;
-}
-
-void buff_test() {
-  txt_buffer buffer = strip_input();
-
-  buff_print(&buffer);
-
-  buff_free(&buffer);
+  exit(-1);
 }
