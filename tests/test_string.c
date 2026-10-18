@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "dynamic_string.h"
+#include "test_support.h"
 #include "utest.h"
 
 /* Fixtures release memory even when an assertion returns from a test. */
@@ -33,6 +34,16 @@ UTEST_F(string_lifecycle, new_sets_requested_capacity_and_zero_length) {
   EXPECT_NE(NULL, value->data);
   EXPECT_EQ((size_t)0, value->length);
   EXPECT_EQ((size_t)16, value->capacity);
+}
+
+UTEST_F(string_lifecycle, new_reports_allocation_failure) {
+  DynamicString* value = &utest_fixture->value;
+  test_fail_malloc_after(0);
+  int32_t result = string_new(value, 16);
+  test_reset_failures();
+
+  EXPECT_EQ(-1, result);
+  EXPECT_EQ(NULL, value->data);
 }
 
 UTEST_F(string_lifecycle, new_initializes_empty_c_string) {
@@ -209,6 +220,27 @@ UTEST_F(string_append, empty_text_keeps_empty_string) {
   check_string(utest_result, value, "");
   EXPECT_EQ(original_data, value->data);
   EXPECT_EQ(original_capacity, value->capacity);
+}
+
+UTEST_F(string_append, failed_growth_preserves_string_and_allows_retry) {
+  DynamicString* value = &utest_fixture->value;
+  ASSERT_EQ(0, string_append(value, "abc"));
+  char* original_data = value->data;
+  size_t original_capacity = value->capacity;
+
+  test_fail_realloc_after(0);
+  int32_t result = string_append(value, "defghijk");
+  test_reset_failures();
+
+  EXPECT_EQ(-1, result);
+  EXPECT_EQ(original_data, value->data);
+  EXPECT_EQ(original_capacity, value->capacity);
+  check_string(utest_result, value, "abc");
+  if (*utest_result != UTEST_TEST_PASSED) {
+    return;
+  }
+  ASSERT_EQ(0, string_append(value, "defghijk"));
+  check_string(utest_result, value, "abcdefghijk");
 }
 
 UTEST_F(string_append, appends_text_without_reallocation) {

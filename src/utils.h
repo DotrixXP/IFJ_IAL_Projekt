@@ -14,6 +14,10 @@ typedef enum {
   INTERNAL_ERROR,
 } ErrorType;
 
+/* Always exits; let C99 compilers recognize the unreachable paths after it. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#endif
 void terminate(ErrorType error_type, const char* message);
 
 /**

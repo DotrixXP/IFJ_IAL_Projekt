@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "scanner.h"
+#include "test_support.h"
 #include "utest.h"
 
 typedef struct {
@@ -115,9 +116,10 @@ static void check_rejected_input(int* utest_result) {
   ASSERT_TRUE(0 && "Scanner did not reject the invalid input");
 }
 
-static void run_scanner(int* utest_result, FILE* input,
+static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
-                        int expect_rejection) {
+                        int expect_rejection,
+                        void (*arm_failure)(size_t), size_t successful_calls) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
    * calls are made in the parent, so every child starts in the initial state. */
@@ -134,6 +136,9 @@ static void run_scanner(int* utest_result, FILE* input,
     signal(SIGALRM, SIG_DFL);
     alarm(TIMEOUT_SECONDS);
 
+    if (arm_failure != NULL) {
+      arm_failure(successful_calls);
+    }
     int child_result = UTEST_TEST_PASSED;
     if (expect_rejection) {
       check_rejected_input(&child_result);
@@ -141,7 +146,8 @@ static void run_scanner(int* utest_result, FILE* input,
       check_tokens(&child_result, expected, count);
     }
     fflush(NULL);
-    _exit(child_result == UTEST_TEST_PASSED ? EXIT_SUCCESS : ASSERTION_FAILED);
+    test_child_exit(child_result == UTEST_TEST_PASSED ? EXIT_SUCCESS
+                                                     : ASSERTION_FAILED);
   }
 
   int status = 0;
@@ -166,6 +172,13 @@ static void run_scanner(int* utest_result, FILE* input,
   EXPECT_EQ(EXIT_SUCCESS, code);
 }
 
+static void run_scanner(int* utest_result, FILE* input,
+                        const ExpectedToken* expected, size_t count,
+                        int expect_rejection) {
+  run_scanner_with_failure(utest_result, input, expected, count,
+                           expect_rejection, NULL, 0);
+}
+
 static void check_text(int* utest_result, const char* source,
                        const ExpectedToken* expected, size_t count) {
   FILE* input = tmpfile();
@@ -181,6 +194,46 @@ static void check_text(int* utest_result, const char* source,
   }
   fclose(input);
 }
+
+static void check_scanner_failure(int* utest_result, const char* source,
+                                   void (*arm_failure)(size_t),
+                                   size_t successful_calls) {
+  FILE* input = tmpfile();
+  ASSERT_NE(NULL, input);
+  size_t length = strlen(source);
+  size_t written = fwrite(source, 1, length, input);
+  if (written == length && fseek(input, 0, SEEK_SET) == 0) {
+    run_scanner_with_failure(utest_result, input, NULL, 0, 1,
+                             arm_failure, successful_calls);
+  } else {
+    *utest_result = UTEST_TEST_FAILURE;
+  }
+  fclose(input);
+}
+
+/* Also inject failures of the string dependency at append sites that cannot
+ * currently allocate (such as the first character in a fresh buffer). This
+ * verifies scanner error handling independently of string capacity choices. */
+#define SCANNER_FAILURE_TEST(name, source, failure, successful_calls) \
+  UTEST(scanner_failures, name) {                                    \
+    check_scanner_failure(utest_result, source, failure, successful_calls); \
+  }
+
+SCANNER_FAILURE_TEST(integer_buffer_allocation, "1", test_fail_malloc_after, 0)
+SCANNER_FAILURE_TEST(identifier_buffer_allocation, "a", test_fail_malloc_after, 0)
+SCANNER_FAILURE_TEST(string_buffer_allocation, "\"\"", test_fail_malloc_after, 0)
+SCANNER_FAILURE_TEST(first_integer_character, "1", test_fail_append_after, 0)
+SCANNER_FAILURE_TEST(first_identifier_character, "a", test_fail_append_after, 0)
+SCANNER_FAILURE_TEST(identifier_continuation, "ab", test_fail_append_after, 1)
+SCANNER_FAILURE_TEST(decimal_point, "1.0", test_fail_append_after, 1)
+SCANNER_FAILURE_TEST(integer_continuation, "12", test_fail_append_after, 1)
+SCANNER_FAILURE_TEST(fractional_digit, "1.0", test_fail_append_after, 2)
+SCANNER_FAILURE_TEST(string_character, "\"a\"", test_fail_append_after, 0)
+SCANNER_FAILURE_TEST(escaped_character, "\"\\n\"", test_fail_append_after, 0)
+SCANNER_FAILURE_TEST(identifier_growth, "abcdefghijklmnop", test_fail_realloc_after, 0)
+SCANNER_FAILURE_TEST(integer_growth, "1234567890123456", test_fail_realloc_after, 0)
+SCANNER_FAILURE_TEST(fraction_growth, "1.23456789012345", test_fail_realloc_after, 0)
+SCANNER_FAILURE_TEST(string_growth, "\"abcdefghijklmnop\"", test_fail_realloc_after, 0)
 
 UTEST(scanner, empty_input_and_repeated_eof) {
   CHECK_TEXT("", K(EOF), K(EOF));
@@ -218,9 +271,54 @@ UTEST(scanner, double_values) {
              K(MINUS), D(0.5));
 }
 
+UTEST(scanner, long_numeric_literals_preserve_values) {
+  CHECK_TEXT("123456789012345678 123456789012345.25",
+             I(INT64_C(123456789012345678)), D(123456789012345.25));
+}
+
+UTEST(scanner, boolean_keyword) {
+  CHECK_TEXT("Boolean BooleanValue", K(KW_BOOLEAN), ID("BooleanValue"));
+}
+
 UTEST(scanner, numeric_delimiters) {
   CHECK_TEXT("(12,3.5);7:8\n9", K(LPAREN), I(12), K(COMMA), D(3.5),
              K(RPAREN), K(SEMICOLON), I(7), K(COLON), I(8), K(EOL), I(9));
+}
+
+UTEST(scanner, numeric_literals_end_at_each_supported_delimiter) {
+  const struct {
+    const char* suffix;
+    TokenType token;
+  } cases[] = {
+      {"", TOKEN_EOF}, {" ", TOKEN_EOF}, {"\n", TOKEN_EOL},
+      {"+", TOKEN_PLUS}, {"-", TOKEN_MINUS}, {"*", TOKEN_MULTIPLY},
+      {"/", TOKEN_DIVIDE}, {"(", TOKEN_LPAREN}, {")", TOKEN_RPAREN},
+      {",", TOKEN_COMMA}, {";", TOKEN_SEMICOLON}, {":", TOKEN_COLON},
+      {"=", TOKEN_ASSIGN}, {"<", TOKEN_LT}, {">", TOKEN_GT},
+      {"!=", TOKEN_NEQ}, {".", TOKEN_DOT},
+  };
+  const char* literals[] = {"12", "12.5"};
+  const ExpectedToken numbers[] = {I(12), D(12.5)};
+
+  for (size_t number = 0; number < COUNT(literals); number++) {
+    for (size_t i = 0; i < COUNT(cases); i++) {
+      if (number == 0 && cases[i].token == TOKEN_DOT) {
+        /* A dot after an integer starts its fractional part. */
+        continue;
+      }
+      char source[32];
+      int length = snprintf(source, sizeof(source), "%s%s",
+                            literals[number], cases[i].suffix);
+      ASSERT_GT(length, 0);
+      ASSERT_LT((size_t)length, sizeof(source));
+      ExpectedToken expected[] = {numbers[number], {.type = cases[i].token}};
+      check_text(utest_result, source, expected,
+                  cases[i].token == TOKEN_EOF ? 1 : COUNT(expected));
+      if (*utest_result != UTEST_TEST_PASSED) {
+        return;
+      }
+    }
+  }
 }
 
 UTEST(scanner, all_base_keywords_and_main_annotation) {
@@ -237,10 +335,11 @@ UTEST(scanner, main_annotation_preserves_eol_and_ends_at_eof) {
 
 UTEST(scanner, identifiers_and_keyword_boundaries) {
   CHECK_TEXT("n result factorialIterative readInt toStr _value value2 ifj26 "
-             "definitely then2 IntValue int MAIN",
+             "definitely then2 IntValue int MAIN left_right",
              ID("n"), ID("result"), ID("factorialIterative"), ID("readInt"),
              ID("toStr"), ID("_value"), ID("value2"), ID("ifj26"),
-             ID("definitely"), ID("then2"), ID("IntValue"), ID("int"), ID("MAIN"));
+             ID("definitely"), ID("then2"), ID("IntValue"), ID("int"), ID("MAIN"),
+             ID("left_right"));
 }
 
 UTEST(scanner, prolog) {
@@ -330,12 +429,15 @@ REJECT_TEST(missing_fractional_digits_before_newline, "42.\n")
 REJECT_TEST(missing_fractional_digits_before_operator, "42.+1")
 REJECT_TEST(letters_in_integer, "123abc")
 REJECT_TEST(letters_in_double, "1.2abc")
+REJECT_TEST(invalid_integer_delimiter, "1$")
+REJECT_TEST(invalid_double_delimiter, "1.2$")
 REJECT_TEST(unknown_hex_escape, "\"hello\\x20\"")
 REJECT_TEST(unknown_escape, "\"hello\\q\"")
 REJECT_TEST(unterminated_string, "\"hello")
 REJECT_TEST(newline_in_string, "\"hello\nworld\"")
 REJECT_TEST(trailing_backslash_in_string, "\"hello\\")
 REJECT_TEST(non_ascii_string, "\"\xc5\xbe\"")
+REJECT_TEST(non_ascii_outside_string, "\xc5\xbe")
 REJECT_TEST(unterminated_block_comment, "/* comment")
 REJECT_TEST(unterminated_block_comment_after_star, "/* comment*")
 REJECT_TEST(unterminated_multiline_block_comment, "/* first\nsecond")
@@ -343,6 +445,9 @@ REJECT_TEST(unknown_character, "$")
 REJECT_TEST(lone_exclamation_mark, "!")
 REJECT_TEST(unknown_annotation, "@other")
 REJECT_TEST(main_annotation_with_suffix, "@mainExtra")
+REJECT_TEST(incomplete_main_annotation_m, "@m")
+REJECT_TEST(incomplete_main_annotation_ma, "@ma")
+REJECT_TEST(incomplete_main_annotation_mai, "@mai")
 
 UTEST(scanner, factorial_scala_complete_token_stream) {
   /* Read the real fixture, rather than a simplified copy. All EOLs, including

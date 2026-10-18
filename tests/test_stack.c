@@ -9,6 +9,7 @@
 */
 
 #include "stack.h"
+#include "test_support.h"
 #include "utest.h"
 
 UTEST(stack, initialize_and_destroy) {
@@ -17,6 +18,68 @@ UTEST(stack, initialize_and_destroy) {
   ASSERT_TRUE(stack != NULL);
   stack_destroy(stack);
   stack_destroy(NULL);
+}
+
+UTEST(stack, initialize_handles_stack_allocation_failure) {
+  test_fail_malloc_after(0);
+  Stack* stack = stack_init();
+  test_reset_failures();
+
+  EXPECT_TRUE(stack == NULL);
+  stack_destroy(stack);
+}
+
+UTEST(stack, initialize_handles_item_array_allocation_failure) {
+  test_fail_malloc_after(1);
+  Stack* stack = stack_init();
+  test_reset_failures();
+
+  EXPECT_TRUE(stack == NULL);
+  stack_destroy(stack);
+}
+
+UTEST(stack, create_item_handles_allocation_failure) {
+  test_fail_malloc_after(0);
+  StackItem* item = create_stack_item();
+  test_reset_failures();
+
+  EXPECT_TRUE(item == NULL);
+  destroy_stack_item(item);
+}
+
+UTEST(stack, failed_growth_preserves_items_and_allows_retry) {
+  enum { initial_capacity = 10 };
+  Stack* stack = stack_init();
+  StackItem output = {0};
+
+  ASSERT_TRUE(stack != NULL);
+  for (int i = 0; i < initial_capacity; i++) {
+    StackItem* item = create_stack_item();
+    ASSERT_TRUE(item != NULL);
+    item->data = i;
+    ASSERT_TRUE(stack_push(stack, item));
+  }
+
+  StackItem* extra = create_stack_item();
+  ASSERT_TRUE(extra != NULL);
+  extra->data = 42;
+  test_fail_realloc_after(0);
+  bool pushed = stack_push(stack, extra);
+  test_reset_failures();
+
+  ASSERT_FALSE(pushed);
+  ASSERT_EQ(42, extra->data);
+  ASSERT_TRUE(stack_peek(stack, &output));
+  ASSERT_EQ(initial_capacity - 1, output.data);
+  ASSERT_TRUE(stack_push(stack, extra));
+  ASSERT_TRUE(stack_pop(stack, &output));
+  ASSERT_EQ(42, output.data);
+  for (int i = initial_capacity - 1; i >= 0; i--) {
+    ASSERT_TRUE(stack_pop(stack, &output));
+    ASSERT_EQ(i, output.data);
+  }
+  ASSERT_FALSE(stack_pop(stack, &output));
+  stack_destroy(stack);
 }
 
 UTEST(stack, create_and_destroy_item) {

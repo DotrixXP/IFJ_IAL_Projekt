@@ -35,8 +35,8 @@ char string_get_last(const DynamicString* self) {
 }
 
 int32_t string_append(DynamicString* self, const char* str) {
-  self->length += strlen(str);
-  if (self->length >= self->capacity) {
+  size_t new_length = self->length + strlen(str);
+  if (new_length >= self->capacity) {
     size_t str_length = strlen(str);
     size_t new_capacity = self->capacity + str_length + 1;
     char* new_data = realloc(self->data, new_capacity);
@@ -47,5 +47,6 @@ int32_t string_append(DynamicString* self, const char* str) {
     self->capacity = new_capacity;
   }
   strcat(self->data, str);
+  self->length = new_length;
   return 0;
 }
