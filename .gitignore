@@ -9,3 +9,5 @@ Thumbs.db
 *.o
 obj/
 bin/
+/compile_commands.json
+.cache/
