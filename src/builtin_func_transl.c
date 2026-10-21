@@ -9,12 +9,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-/**
- * @brief function to generate the IFJ26 print() function in IFJcode26
- * @param value print argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a value of any type; if the source code had value of unit type passed into the function, pass "string@()" into this
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_print(char* value)
+char* gen_print(char* value)
 {
     if (value == NULL) return NULL;
 
@@ -31,12 +26,7 @@ char* func_print(char* value)
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 readLine() function in IFJcode26
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_readLine(char* return_var)
+char* gen_read_line(char* return_var)
 {
     if (return_var == NULL) return NULL;
 
@@ -52,13 +42,7 @@ char* func_readLine(char* return_var)
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 readInt() function caller in IFJcode26
- * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_readInt() function.
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_readInt(char* return_var)
+char* gen_read_int_caller(char* return_var)
 {
     if (return_var == NULL) return NULL;
 
@@ -73,11 +57,8 @@ char* func_readInt(char* return_var)
     snprintf(result,size,format,return_var,return_var,return_var);
     return result;
 }
-/**
- * @brief function to generate the logic of IFJ26's readInt() function as IFJcode26 instructions
- * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
- */
-char* gen_readInt()
+
+char* gen_read_int()
 {
     const char* instructions =
     "LABEL readInt\n"
@@ -97,13 +78,7 @@ char* gen_readInt()
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 readDouble() function caller in IFJcode26
- * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_readDouble() function.
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_readDouble(char* return_var)
+char* gen_read_double_caller(char* return_var)
 {
     if (return_var == NULL) return NULL;
 
@@ -119,11 +94,8 @@ char* func_readDouble(char* return_var)
     snprintf(result,size,format,return_var,return_var,return_var);
     return result;
 }
-/**
- * @brief function to generate the logic of IFJ26's readDouble() function as IFJcode26 instructions
- * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
- */
-char* gen_readDouble()
+
+char* gen_read_double()
 {
     const char* instructions =
     "LABEL readDouble\n"
@@ -143,14 +115,7 @@ char* gen_readDouble()
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 toStr() function in IFJcode26
- * @param value toStr argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a value of any type; if the source code had value of unit type passed into the function, pass "string@()" into this
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @param type string containing the identifier of the variable
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_toStr(char* value, char* return_var,char* type)
+char* gen_to_str(char* value, char* return_var,char* type)
 {
     if(value == NULL || return_var == NULL || type == NULL) return NULL; 
     char* result;
@@ -186,17 +151,9 @@ char* func_toStr(char* value, char* return_var,char* type)
 
     snprintf(result,size,format,return_var,value);
     return result;
-
-
 }
 
-/**
- * @brief function to generate the IFJ26 toInt() function in IFJcode26
- * @param value toInt argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "float@0x1.2666666666666p+0") that contains a float
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_toInt(char* value, char* return_var)
+char* gen_to_int(char* value, char* return_var)
 {
     if(value == NULL || return_var == NULL) return NULL;
     const char* format =
@@ -210,13 +167,7 @@ char* func_toInt(char* value, char* return_var)
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 strLength() function in IFJcode26
- * @param value strLenght argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_strLength(char* value, char* return_var)
+char* gen_str_length(char* value, char* return_var)
 {
     if(value == NULL || return_var == NULL) return NULL;
     const char* format =
@@ -230,16 +181,7 @@ char* func_strLength(char* value, char* return_var)
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 subStr() function caller in IFJcode26
- * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_subStr() function.
- * @param value subStr target as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
- * @param start subStr starting index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
- * @param end subStr ending index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_subStr(char* value,char* start, char* end, char* return_var)
+char* gen_sub_str_caller(char* value,char* start, char* end, char* return_var)
 {
     if(value == NULL || start == NULL || end == NULL || return_var == NULL) return NULL;
     const char* format =
@@ -257,11 +199,7 @@ char* func_subStr(char* value,char* start, char* end, char* return_var)
     return result;
 }
 
-/**
- * @brief function to generate the logic of IFJ26's subStr() function as IFJcode26 instructions
- * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
- */
-char* gen_subStr()
+char* gen_sub_str()
 {
     const char* instructions =
         "LABEL subStr\n"
@@ -311,15 +249,7 @@ char* gen_subStr()
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 ord() function caller in IFJcode26
- * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_ord() function.
- * @param value ord target as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
- * @param index ord index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_ord(char* value, char* index, char* return_var)
+char* gen_ord_caller(char* value, char* index, char* return_var)
 {
     const char* format =
     "PUSHS GF@idx\n"
@@ -335,10 +265,6 @@ char* func_ord(char* value, char* index, char* return_var)
     return result;
 }
 
-/**
- * @brief function to generate the logic of IFJ26's ord() function as IFJcode26 instructions
- * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
- */
 char* gen_ord()
 {
     const char* instructions =
@@ -372,13 +298,7 @@ char* gen_ord()
     return result;
 }
 
-/**
- * @brief function to generate the IFJ26 chr() function in IFJcode26
- * @param value chr argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
- * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* func_chr(char* value, char* return_var)
+char* gen_chr(char* value, char* return_var)
 {
     const char* format =
     "INT2CHAR %s %s\n";
@@ -389,21 +309,4 @@ char* func_chr(char* value, char* return_var)
 
     snprintf(result,size,format,return_var,value);
     return result;
-
-
-}
-
-char* translate_builtin_function(char* func,char** args)
-{
-    if(strcmp(func,"print") == 0) return func_print(args[0]);
-    else if(strcmp(func,"readLine") == 0) return func_readLine(args[0]);
-    else if(strcmp(func,"readInt") == 0) return func_readInt(args[0]);
-    else if(strcmp(func,"readDouble") == 0) return func_readDouble(args[0]);
-    else if(strcmp(func,"toStr") == 0) return func_toStr(args[0],args[1],args[2]);
-    else if(strcmp(func,"toInt") == 0) return func_toInt(args[0],args[1]);
-    else if(strcmp(func,"strLength") == 0) return func_strLength(args[0],args[1]);
-    else if(strcmp(func,"subStr") == 0) return func_subStr(args[0],args[1],args[2],args[3]);
-    else if(strcmp(func,"ord") == 0) return func_ord(args[0],args[1],args[2]);
-    else if(strcmp(func,"chr") == 0) return func_chr(args[0],args[1]);
-    else return NULL;
 }

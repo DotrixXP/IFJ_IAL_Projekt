@@ -5,14 +5,109 @@
 // Header for builtin_func_transl.c
 
 /**
- * @brief function for generating equivalents of IFJ26 builtin functions into IFJcode26.
- * @warning expects the correct number of arguments for their corresponding functions!
- * @warning doesnt check variable types; expects semantic analysis to cover this and break if the wrong type is passed into an IFJ26 function 
- * 
- * @todo this should probably be remade to accept the symtable's representation of the function identifiers; rather than strings containing them
- * 
- * @param func identifier of built-in function 
- * @param args function arguments: (<var> or <symb>) strings for functions that take these, in order, formatted as IFJcode26 variables or constants
- * @return string containing resulting IFJcode26 code. On failure (such as with malloc) returns NULL
+ * @brief function to generate the IFJ26 print() function in IFJcode26
+ * @param value print argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a value of any type; if the source code had value of unit type passed into the function, pass "string@()" into this
+ * @return string containing resulting instructions; or NULL in case of failure.
  */
-char* translate_builtin_function(char* func,char** args);
+char* gen_print(char* value);
+
+/**
+ * @brief function to generate the IFJ26 readLine() function in IFJcode26
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_read_line(char* return_var);
+
+/**
+ * @brief function to generate the IFJ26 readInt() function caller in IFJcode26
+ * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_read_int() function.
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_read_int_caller(char* return_var);
+
+/**
+ * @brief function to generate the logic of IFJ26's readInt() function as IFJcode26 instructions
+ * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
+ */
+char* gen_read_int();
+
+/**
+ * @brief function to generate the IFJ26 readDouble() function caller in IFJcode26
+ * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_read_double() function.
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_read_double_caller(char* return_var);
+
+/**
+ * @brief function to generate the logic of IFJ26's readDouble() function as IFJcode26 instructions
+ * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
+ */
+char* gen_read_double();
+
+/**
+ * @brief function to generate the IFJ26 toStr() function in IFJcode26
+ * @param value toStr argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a value of any type; if the source code had value of unit type passed into the function, pass "string@()" into this
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @param type string containing the identifier of the variable
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_to_str(char* value, char* return_var,char* type);
+
+/**
+ * @brief function to generate the IFJ26 toInt() function in IFJcode26
+ * @param value toInt argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "float@0x1.2666666666666p+0") that contains a float
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_to_int(char* value, char* return_var);
+
+/**
+ * @brief function to generate the IFJ26 strLength() function in IFJcode26
+ * @param value strLenght argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_str_length(char* value, char* return_var);
+
+/**
+ * @brief function to generate the IFJ26 subStr() function caller in IFJcode26
+ * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_sub_str() function.
+ * @param value subStr target as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
+ * @param start subStr starting index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
+ * @param end subStr ending index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_sub_str_caller(char* value,char* start, char* end, char* return_var);
+
+/**
+ * @brief function to generate the logic of IFJ26's subStr() function as IFJcode26 instructions
+ * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
+ */
+char* gen_sub_str();
+
+/**
+ * @brief function to generate the IFJ26 ord() function caller in IFJcode26
+ * @attention this does not generate the function itself, but only its caller! if the function is used, its logic must be added into the resulting IFJcode25 code. You can get its instructions with the gen_ord() function.
+ * @param value ord target as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "string@Hello\032World!\010") that contains a string
+ * @param index ord index as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_ord_caller(char* value, char* index, char* return_var);
+
+/**
+ * @brief function to generate the logic of IFJ26's ord() function as IFJcode26 instructions
+ * @return string containing the resulting instructions; or NULL in case of failure; to keep it consistent with the other functions in this file it is also returned as a pointer to memory that should be freed.
+ */
+char* gen_ord();
+
+/**
+ * @brief function to generate the IFJ26 chr() function in IFJcode26
+ * @param value chr argument as a string; either a variable <var> (formated as e.g., "LF@var_name") or a constant <symb> (formatted as e.g., "int@4") that contains an int
+ * @param return_var string representing the variable to which the function assigns its result (formated as e.g., "LF@var_name")
+ * @return string containing resulting instructions; or NULL in case of failure.
+ */
+char* gen_chr(char* value, char* return_var);
