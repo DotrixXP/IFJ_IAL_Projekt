@@ -1,16 +1,17 @@
 // scanner.c
 // IFJ_IAL_compiler, 9.10. 2026
-// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00)
-// Standard: C99
-// Lexical Analyzer for IFJ26 language.
+// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00), Matej Stanicek (xstanim00)
+// Standard: C99 Lexical Analyzer for IFJ26 language.
 
 #include "scanner.h"
 
 #include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "dynamic_string.h"
+#include "function_list.h"
 #include "utils.h"
 
 typedef enum {
@@ -33,6 +34,20 @@ typedef enum {
 
 static size_t current_line = 1;
 static size_t current_horizontal_pos = 0;
+
+static FunctionList* function_list = NULL;
+static bool expecting_func_identifier = false;
+
+FunctionList* scanner_get_function_list(void) {
+  return function_list;
+}
+
+void scanner_free_function_list(void) {
+  if (function_list != NULL) {
+    function_list_free(function_list);
+    function_list = NULL;
+  }
+}
 
 static Token create_token(TokenType type, size_t line, size_t vertical_pos) {
   Token token;
@@ -81,7 +96,7 @@ Token get_next_token(void) {
           return create_token(TOKEN_EOF, current_line, current_horizontal_pos);
         }
 
-        if(character > 127) {
+        if (character > 127) {
           terminate(ERRROR_LEXICAL, "Non-ASCII character");
         }
 
@@ -243,7 +258,27 @@ Token get_next_token(void) {
 
         if (type == TOKEN_IDENTIFIER) {
           token.value.str_value = token_buffer.data;
+
+          if (expecting_func_identifier) {
+            if (function_list == NULL) {
+              function_list = function_list_init();
+              if (function_list == NULL) {
+                terminate(INTERNAL_ERROR, "Failed to initialize function list");
+              }
+            }
+
+            if (function_list_add(function_list, token_buffer) !=
+                EXIT_SUCCESS) {
+              terminate(INTERNAL_ERROR, "Failed to add function name to list");
+            }
+
+            expecting_func_identifier = false;
+          }
         } else {
+          if (type == TOKEN_KW_DEF) {
+            expecting_func_identifier = true;
+          }
+
           string_free(&token_buffer);
         }
 
@@ -458,6 +493,10 @@ Token get_next_token(void) {
           return create_eol_token();
         }
         continue;
+    }
+
+    if (state != STATE_START && state != STATE_IDENTIFIER_OR_KEYWORD) {
+      expecting_func_identifier = false;
     }
   }
 

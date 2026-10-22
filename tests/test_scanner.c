@@ -235,6 +235,15 @@ SCANNER_FAILURE_TEST(integer_growth, "1234567890123456", test_fail_realloc_after
 SCANNER_FAILURE_TEST(fraction_growth, "1.23456789012345", test_fail_realloc_after, 0)
 SCANNER_FAILURE_TEST(string_growth, "\"abcdefghijklmnop\"", test_fail_realloc_after, 0)
 
+/* The buffers for "def" and "f" allocate first; the next allocations create
+ * the function list, its array, and its owned copy of the name. */
+SCANNER_FAILURE_TEST(function_list_allocation, "def f", test_fail_malloc_after, 2)
+SCANNER_FAILURE_TEST(function_list_array_allocation, "def f", test_fail_malloc_after, 3)
+SCANNER_FAILURE_TEST(function_name_allocation, "def f", test_fail_malloc_after, 4)
+/* Short identifiers fit their token buffers, so the first realloc grows the list. */
+SCANNER_FAILURE_TEST(function_list_growth, "def a def b def c def d def e def f",
+                     test_fail_realloc_after, 0)
+
 UTEST(scanner, empty_input_and_repeated_eof) {
   CHECK_TEXT("", K(EOF), K(EOF));
 }

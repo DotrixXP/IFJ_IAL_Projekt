@@ -17,6 +17,12 @@ void test_fail_realloc_after(size_t successful_calls);
 void test_fail_append_after(size_t successful_calls);
 void test_reset_failures(void);
 
+/* Track allocations in a short, non-nested scope without allocating memory.
+ * Stop returns the number of blocks still live, or SIZE_MAX on tracker
+ * overflow. Keep test-framework assertions outside the scope. */
+void test_start_allocation_tracking(void);
+size_t test_stop_allocation_tracking(void);
+
 /* Flush GCC coverage counters before _exit in a forked test child. */
 void test_child_exit(int status);
 

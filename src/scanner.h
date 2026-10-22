@@ -1,6 +1,6 @@
 // scanner.h
 // IFJ_IAL_compiler, 11.10. 2026
-// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00)
+// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00), Matej Stanicek (xstanim00)
 // Standard: C99
 // Header for scanner.c
 
@@ -15,6 +15,8 @@ typedef enum {} TokenType;""
  */
 #include <stddef.h>
 #include <stdint.h>
+
+#include "function_list.h"
 
 typedef enum {
   TOKEN_EOF,
@@ -78,6 +80,8 @@ typedef struct {
     size_t vertical_pos;
 } Token;
 
+FunctionList *scanner_get_function_list(void);
+void scanner_free_function_list(void);
 Token get_next_token(void);
 
 #endif  // SCANNER_H

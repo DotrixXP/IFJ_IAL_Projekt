@@ -71,4 +71,5 @@ bool stack_pop(Stack *stack, StackItem *item);
  * @return true on success, false if an argument is NULL or the stack is empty.
  */
 bool stack_peek(const Stack *stack, StackItem *item);
-#endif
+
+#endif // STACK_H__
