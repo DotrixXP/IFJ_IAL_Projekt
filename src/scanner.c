@@ -83,7 +83,7 @@ static Token create_eol_token(void) {
   return create_token(TOKEN_EOL, line, vertical_pos);
 }
 
-Token get_next_token(void) {
+Token get_next_token(EOLFlag eol_flag) {
   static ScannerState block_comment_state = STATE_START;
   ScannerState state = block_comment_state;
   DynamicString token_buffer;
@@ -104,8 +104,15 @@ Token get_next_token(void) {
           continue;
         }
 
+        if (eol_flag == EOL_REQUIRED && character != '\n') {
+          terminate(ERRROR_LEXICAL, "Expected end of line");
+        }
+        
         // Specific tokens
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
           current_line++;
           int comment_vertical_pos = 0;
           comment_vertical_pos = current_horizontal_pos;

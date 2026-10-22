@@ -69,7 +69,7 @@ static void check_scanned_function_names(int* utest_result, FILE* input,
     alarm(2);
 
     for (;;) {
-      Token token = get_next_token();
+      Token token = get_next_token(EOL_OPTIONAL);
       if (token.type == TOKEN_IDENTIFIER || token.type == TOKEN_LIT_STRING) {
         free(token.value.str_value);
       }
