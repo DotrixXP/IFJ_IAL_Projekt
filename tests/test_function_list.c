@@ -8,6 +8,8 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
@@ -24,10 +26,35 @@ static DynamicString source_string(char* data, size_t capacity) {
   return value;
 }
 
+static void check_entries(int* utest_result, const FunctionList* list,
+                          const char* const* names, size_t count) {
+  ASSERT_NE(NULL, list);
+  ASSERT_EQ(count, list->count);
+  ASSERT_GE(list->capacity, count);
+  for (size_t i = 0; i < count; i++) {
+    ASSERT_NE(NULL, list->data[i].data);
+    EXPECT_STREQ(names[i], list->data[i].data);
+    EXPECT_EQ(strlen(names[i]), list->data[i].length);
+    EXPECT_EQ(strlen(names[i]) + 1, list->data[i].capacity);
+  }
+}
+
+/* Assertions return from this helper, so the child always reaches its exit. */
+static void check_collected_names(int* utest_result,
+                                  const char* const* expected_names,
+                                  size_t expected_count) {
+  const FunctionList* list = scanner_get_function_list();
+  if (expected_count == 0) {
+    ASSERT_EQ(NULL, list);
+  } else {
+    check_entries(utest_result, list, expected_names, expected_count);
+  }
+}
+
 static void check_scanned_function_names(int* utest_result, FILE* input,
                                          const char* const* expected_names,
                                          size_t expected_count) {
-  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253 };
+  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, CHECKS_PASSED = 252 };
   ASSERT_EQ(0, fflush(NULL));
   pid_t child = fork();
   ASSERT_NE((pid_t)-1, child);
@@ -38,6 +65,8 @@ static void check_scanned_function_names(int* utest_result, FILE* input,
     }
     fclose(input);
     clearerr(stdin);
+    signal(SIGALRM, SIG_DFL);
+    alarm(2);
 
     for (;;) {
       Token token = get_next_token();
@@ -49,27 +78,27 @@ static void check_scanned_function_names(int* utest_result, FILE* input,
       }
     }
 
-    const FunctionList* list = scanner_get_function_list();
-    if (expected_count == 0) {
-      ASSERT_EQ(NULL, list);
-    } else {
-      ASSERT_NE(NULL, list);
-      ASSERT_EQ(expected_count, list->count);
-      for (size_t i = 0; i < expected_count; i++) {
-        EXPECT_STREQ(expected_names[i], list->data[i].data);
-      }
-    }
-
+    int child_result = UTEST_TEST_PASSED;
+    check_collected_names(&child_result, expected_names, expected_count);
     scanner_free_function_list();
-    test_child_exit(*utest_result == UTEST_TEST_PASSED ? EXIT_SUCCESS
-                                                       : ASSERTION_FAILED);
+    EXPECT_EQ(NULL, scanner_get_function_list());
+    scanner_free_function_list();
+    fflush(NULL);
+    test_child_exit(child_result == UTEST_TEST_PASSED &&
+                            *utest_result == UTEST_TEST_PASSED
+                        ? CHECKS_PASSED
+                        : ASSERTION_FAILED);
   }
 
   fclose(input);
   int status = 0;
-  ASSERT_EQ(child, waitpid(child, &status, 0));
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited == -1 && errno == EINTR);
+  ASSERT_EQ(child, waited);
   ASSERT_TRUE(WIFEXITED(status));
-  EXPECT_EQ(EXIT_SUCCESS, WEXITSTATUS(status));
+  EXPECT_EQ(CHECKS_PASSED, WEXITSTATUS(status));
 }
 
 UTEST(function_list, initialize_and_destroy) {
@@ -83,19 +112,58 @@ UTEST(function_list, initialize_and_destroy) {
 }
 
 UTEST(function_list, initialize_handles_list_allocation_failure) {
+  test_start_allocation_tracking();
   test_fail_malloc_after(0);
   FunctionList* list = function_list_init();
   test_reset_failures();
+  size_t live = test_stop_allocation_tracking();
 
   EXPECT_EQ(NULL, list);
+  EXPECT_EQ((size_t)0, live);
 }
 
 UTEST(function_list, initialize_handles_data_allocation_failure) {
+  test_start_allocation_tracking();
   test_fail_malloc_after(1);
   FunctionList* list = function_list_init();
   test_reset_failures();
+  size_t live = test_stop_allocation_tracking();
 
   EXPECT_EQ(NULL, list);
+  EXPECT_EQ((size_t)0, live);
+}
+
+UTEST(function_list, free_empty_list_releases_all_allocations) {
+  test_start_allocation_tracking();
+  FunctionList* list = function_list_init();
+  int initialized = list != NULL;
+  function_list_free(list);
+  size_t live = test_stop_allocation_tracking();
+
+  EXPECT_TRUE(initialized);
+  EXPECT_EQ((size_t)0, live);
+}
+
+UTEST(function_list, free_grown_list_releases_every_entry_and_array) {
+  enum { item_count = 21 };
+  char name[] = "function";
+  DynamicString source = source_string(name, sizeof(name));
+  test_start_allocation_tracking();
+  FunctionList* list = function_list_init();
+  int initialized = list != NULL;
+  size_t added = 0;
+  if (list != NULL) {
+    while (added < item_count &&
+           function_list_add(list, source) == EXIT_SUCCESS) {
+      added++;
+    }
+  }
+  function_list_free(list);
+  size_t live = test_stop_allocation_tracking();
+
+  EXPECT_TRUE(initialized);
+  EXPECT_EQ((size_t)item_count, added);
+  EXPECT_EQ((size_t)0, live);
 }
 
 UTEST(function_list, reject_null_list_and_invalid_string) {
@@ -113,8 +181,8 @@ UTEST(function_list, reject_null_list_and_invalid_string) {
 }
 
 UTEST(function_list, add_copies_string_with_consistent_metadata) {
-  char name[] = "main";
-  DynamicString source = source_string(name, 64);
+  char name[64] = "main";
+  DynamicString source = source_string(name, sizeof(name));
   FunctionList* list = function_list_init();
 
   ASSERT_NE(NULL, list);
@@ -159,32 +227,83 @@ UTEST(function_list, add_handles_string_allocation_failure) {
 
   EXPECT_EQ(EXIT_FAILURE, result);
   EXPECT_EQ((size_t)0, list->count);
+  ASSERT_EQ(EXIT_SUCCESS, function_list_add(list, source));
+  const char* expected[] = {"main"};
+  check_entries(utest_result, list, expected, 1);
   function_list_free(list);
 }
 
+static void check_failed_string_allocation(int* utest_result,
+                                           size_t initial_count) {
+  char names[6][8] = {"first", "second", "third", "fourth", "fifth", "sixth"};
+  const char* expected[6];
+  for (size_t i = 0; i < 6; i++) {
+    expected[i] = names[i];
+  }
+  FunctionList* list = function_list_init();
+  ASSERT_NE(NULL, list);
+  for (size_t i = 0; i < initial_count; i++) {
+    ASSERT_EQ(
+        EXIT_SUCCESS,
+        function_list_add(list, source_string(names[i], sizeof(names[i]))));
+  }
+
+  DynamicString next = source_string(names[initial_count], sizeof(names[0]));
+  test_fail_malloc_after(0);
+  int result = function_list_add(list, next);
+  test_reset_failures();
+
+  EXPECT_EQ(EXIT_FAILURE, result);
+  /* A successful array growth may be retained after the name allocation fails.
+   */
+  check_entries(utest_result, list, expected, initial_count);
+  if (*utest_result == UTEST_TEST_PASSED) {
+    EXPECT_EQ(EXIT_SUCCESS, function_list_add(list, next));
+    check_entries(utest_result, list, expected, initial_count + 1);
+  }
+  function_list_free(list);
+}
+
+UTEST(function_list,
+      failed_string_allocation_preserves_entries_and_allows_retry) {
+  check_failed_string_allocation(utest_result, 3);
+}
+
+UTEST(function_list, failed_string_allocation_after_growth_allows_retry) {
+  check_failed_string_allocation(utest_result, 5);
+}
+
 UTEST(function_list, growth_preserves_entries_and_order) {
-  enum { item_count = 6 };
-  char names[item_count][8] = {"first",  "second", "third",
-                               "fourth", "fifth",  "sixth"};
+  enum { item_count = 21 };
+  char names[item_count][16];
+  const char* expected[item_count];
   FunctionList* list = function_list_init();
 
   ASSERT_NE(NULL, list);
   for (size_t i = 0; i < item_count; i++) {
+    ASSERT_GT(snprintf(names[i], sizeof(names[i]), "function_%zu", i), 0);
+    expected[i] = names[i];
     DynamicString name = source_string(names[i], sizeof(names[i]));
     ASSERT_EQ(EXIT_SUCCESS, function_list_add(list, name));
+    /* Stop before a further write if capacity growth is broken. */
+    ASSERT_GE(list->capacity, list->count);
+    check_entries(utest_result, list, expected, i + 1);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      function_list_free(list);
+      return;
+    }
   }
 
   ASSERT_EQ((size_t)item_count, list->count);
-  EXPECT_EQ((size_t)10, list->capacity);
-  for (size_t i = 0; i < item_count; i++) {
-    EXPECT_STREQ(names[i], list->data[i].data);
-  }
+  EXPECT_EQ((size_t)40, list->capacity);
 
   function_list_free(list);
 }
 
 UTEST(function_list, failed_growth_preserves_entries_and_allows_retry) {
   char names[6][8] = {"first", "second", "third", "fourth", "fifth", "sixth"};
+  const char* expected[] = {"first",  "second", "third",
+                            "fourth", "fifth",  "sixth"};
   FunctionList* list = function_list_init();
 
   ASSERT_NE(NULL, list);
@@ -200,11 +319,11 @@ UTEST(function_list, failed_growth_preserves_entries_and_allows_retry) {
 
   EXPECT_EQ((size_t)5, list->count);
   EXPECT_EQ((size_t)5, list->capacity);
-  EXPECT_STREQ("fifth", list->data[4].data);
+  check_entries(utest_result, list, expected, 5);
 
   ASSERT_EQ(EXIT_SUCCESS, function_list_add(list, sixth));
   EXPECT_EQ((size_t)6, list->count);
-  EXPECT_STREQ("sixth", list->data[5].data);
+  check_entries(utest_result, list, expected, 6);
 
   function_list_free(list);
 }
@@ -243,7 +362,7 @@ UTEST(function_list, scanner_collects_function_names_from_factorial_shape) {
   FILE* input = tmpfile();
 
   ASSERT_NE(NULL, input);
-  ASSERT_GT(fputs("def factorialIterative(n: Int): Int =\n"
+  ASSERT_GE(fputs("def factorialIterative(n: Int): Int =\n"
                   "  n\n"
                   "def factorialRecursive(n: Int): Int =\n"
                   "  n\n"
@@ -261,7 +380,7 @@ UTEST(function_list, scanner_does_not_collect_regular_identifiers) {
   FILE* input = tmpfile();
 
   ASSERT_NE(NULL, input);
-  ASSERT_GT(fputs("val result = factorialIterative(1)\n", input), 0);
+  ASSERT_GE(fputs("val result = factorialIterative(1)\n", input), 0);
   rewind(input);
   check_scanned_function_names(utest_result, input, NULL, 0);
 }
@@ -271,7 +390,7 @@ UTEST(function_list, scanner_collects_underscore_function_names_in_order) {
   FILE* input = tmpfile();
 
   ASSERT_NE(NULL, input);
-  ASSERT_GT(fputs("def _first(): Unit =\n  1\n"
+  ASSERT_GE(fputs("def _first(): Unit =\n  1\n"
                   "def second_function(): Unit =\n  2\n",
                   input),
             0);
@@ -301,6 +420,5 @@ UTEST(function_list, scanner_collects_variable_length_function_names) {
   for (size_t i = 0; i < name_count; i++) {
     expected_names[i] = names[i];
   }
-  check_scanned_function_names(utest_result, input, expected_names,
-                               name_count);
+  check_scanned_function_names(utest_result, input, expected_names, name_count);
 }
