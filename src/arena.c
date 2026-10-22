@@ -17,15 +17,15 @@ typedef struct Chunk {
   size_t chunk_size;
   size_t current;
   char data[];
-} chunk_t;
+} Chunk;
 
 struct Arena {
-  chunk_t *current_chunk;
+  Chunk *current_chunk;
 };
 
-static chunk_t *create_chunk(size_t min_size) {
+static Chunk *create_chunk(size_t min_size) {
   size_t size = (min_size > DEFAULT_CHUNK_SIZE) ? min_size : DEFAULT_CHUNK_SIZE;
-  chunk_t *new_chunk = malloc(sizeof(chunk_t) + size);
+  Chunk *new_chunk = malloc(sizeof(Chunk) + size);
 
   if (new_chunk) {
     new_chunk->current = 0;
@@ -36,20 +36,20 @@ static chunk_t *create_chunk(size_t min_size) {
   return new_chunk;
 }
 
-arena_t *arena_init(size_t min_size) {
-  arena_t *new_arena = malloc(sizeof(arena_t));
+Arena *arena_init(size_t min_size) {
+  Arena *new_arena = malloc(sizeof(Arena));
   if (!new_arena) return NULL;
   new_arena->current_chunk = create_chunk(min_size);
   return new_arena;
 }
 
-void *arena_alloc(arena_t *arena, size_t size) {
+void *arena_alloc(Arena *arena, size_t size) {
   if (!arena || size == 0) return NULL;
   size_t required = ((size + ALIGN - 1) / ALIGN) * ALIGN;
 
   if (!arena->current_chunk || arena->current_chunk->current + required >
                                    arena->current_chunk->chunk_size) {
-    chunk_t *new_chunk = create_chunk(required);
+    Chunk *new_chunk = create_chunk(required);
     if (!new_chunk) return NULL;
 
     new_chunk->next = arena->current_chunk;
@@ -60,13 +60,13 @@ void *arena_alloc(arena_t *arena, size_t size) {
   return arena->current_chunk->data + arena->current_chunk->current - required;
 }
 
-void arena_destroy(arena_t *arena) {
+void arena_destroy(Arena *arena) {
   if (!arena) return;
 
-  chunk_t *current = arena->current_chunk;
+  Chunk *current = arena->current_chunk;
 
   while (current) {
-    chunk_t *next = current->next;
+    Chunk *next = current->next;
     free(current);
     current = next;
   }
@@ -74,13 +74,13 @@ void arena_destroy(arena_t *arena) {
   free(arena);
 }
 
-void arena_reset(arena_t *arena) {
+void arena_reset(Arena *arena) {
   if (!arena || !arena->current_chunk) return;
 
-  chunk_t *current = arena->current_chunk->next;
+  Chunk *current = arena->current_chunk->next;
 
   while (current) {
-    chunk_t *next = current->next;
+    Chunk *next = current->next;
     free(current);
     current = next;
   }

@@ -9,14 +9,14 @@
 
 #include <stddef.h>
 
-typedef struct Arena arena_t;
+typedef struct Arena Arena;
 
-arena_t *arena_init(size_t min_size);
+Arena *arena_init(size_t min_size);
 
-void *arena_alloc(arena_t *arena, size_t size);
+void *arena_alloc(Arena *arena, size_t size);
 
-void arena_reset(arena_t *arena);
+void arena_reset(Arena *arena);
 
-void arena_destroy(arena_t *arena);
+void arena_destroy(Arena *arena);
 
 #endif  // ARENA_H
