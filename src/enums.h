@@ -17,6 +17,6 @@ typedef enum {
     ERR_SEMANTIC_CONSTANT = 7,
     ERR_SEMANTIC_OTHER = 10,
     ERR_INTERNAL = 99
-} err_enum;
+} ErrorEnum;
 
-#endif
+#endif // ENUMS_H__
