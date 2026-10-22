@@ -32,7 +32,7 @@ typedef enum {
 } ScannerState;
 
 static size_t current_line = 1;
-static size_t current_vertical_pos = 0;
+static size_t current_horizontal_pos = 0;
 
 static Token create_token(TokenType type, size_t line, size_t vertical_pos) {
   Token token;
@@ -46,7 +46,7 @@ static Token create_token(TokenType type, size_t line, size_t vertical_pos) {
 static int read_character(void) {
   int character = getchar();
   if (character != EOF) {
-    current_vertical_pos++;
+    current_horizontal_pos++;
   }
   return character;
 }
@@ -54,16 +54,16 @@ static int read_character(void) {
 static void unget_character(int character) {
   if (character != EOF) {
     ungetc(character, stdin);
-    current_vertical_pos--;
+    current_horizontal_pos--;
   }
 }
 
 static Token create_eol_token(void) {
   size_t line = current_line;
-  size_t vertical_pos = current_vertical_pos;
+  size_t vertical_pos = current_horizontal_pos;
 
   current_line++;
-  current_vertical_pos = 0;
+  current_horizontal_pos = 0;
 
   return create_token(TOKEN_EOL, line, vertical_pos);
 }
@@ -78,7 +78,7 @@ Token get_next_token(void) {
     switch (state) {
       case STATE_START:
         if (character == EOF) {
-          return create_token(TOKEN_EOF, current_line, current_vertical_pos);
+          return create_token(TOKEN_EOF, current_line, current_horizontal_pos);
         }
 
         if(character > 127) {
@@ -93,39 +93,39 @@ Token get_next_token(void) {
         if (character == '\n') {
           current_line++;
           int comment_vertical_pos = 0;
-          comment_vertical_pos = current_vertical_pos;
-          current_vertical_pos = 0;
+          comment_vertical_pos = current_horizontal_pos;
+          current_horizontal_pos = 0;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_vertical_pos);
         }
         if (character == '+') {
-          return create_token(TOKEN_PLUS, current_line, current_vertical_pos);
+          return create_token(TOKEN_PLUS, current_line, current_horizontal_pos);
         }
         if (character == '-') {
-          return create_token(TOKEN_MINUS, current_line, current_vertical_pos);
+          return create_token(TOKEN_MINUS, current_line, current_horizontal_pos);
         }
         if (character == '*') {
           return create_token(TOKEN_MULTIPLY, current_line,
-                              current_vertical_pos);
+                              current_horizontal_pos);
         }
         if (character == '(') {
-          return create_token(TOKEN_LPAREN, current_line, current_vertical_pos);
+          return create_token(TOKEN_LPAREN, current_line, current_horizontal_pos);
         }
         if (character == ')') {
-          return create_token(TOKEN_RPAREN, current_line, current_vertical_pos);
+          return create_token(TOKEN_RPAREN, current_line, current_horizontal_pos);
         }
         if (character == ',') {
-          return create_token(TOKEN_COMMA, current_line, current_vertical_pos);
+          return create_token(TOKEN_COMMA, current_line, current_horizontal_pos);
         }
         if (character == '.') {
-          return create_token(TOKEN_DOT, current_line, current_vertical_pos);
+          return create_token(TOKEN_DOT, current_line, current_horizontal_pos);
         }
         if (character == ';') {
           return create_token(TOKEN_SEMICOLON, current_line,
-                              current_vertical_pos);
+                              current_horizontal_pos);
         }
         if (character == ':') {
-          return create_token(TOKEN_COLON, current_line, current_vertical_pos);
+          return create_token(TOKEN_COLON, current_line, current_horizontal_pos);
         }
         if (character == '/') {
           state = STATE_SLASH;
@@ -189,7 +189,7 @@ Token get_next_token(void) {
         if (character == '!') {
           char next_character = read_character();
           if (next_character == '=') {
-            return create_token(TOKEN_NEQ, current_line, current_vertical_pos);
+            return create_token(TOKEN_NEQ, current_line, current_horizontal_pos);
           } else {
             terminate(ERRROR_LEXICAL, "Invalid character after '!'");
           }
@@ -239,7 +239,7 @@ Token get_next_token(void) {
         }
         unget_character(character);
         TokenType type = keyword_token(token_buffer.data);
-        Token token = create_token(type, current_line, current_vertical_pos);
+        Token token = create_token(type, current_line, current_horizontal_pos);
 
         if (type == TOKEN_IDENTIFIER) {
           token.value.str_value = token_buffer.data;
@@ -261,7 +261,7 @@ Token get_next_token(void) {
             character == '!') {
           unget_character(character);
           Token token =
-              create_token(TOKEN_LIT_INT, current_line, current_vertical_pos);
+              create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
           token.value.int_value = strtoll(token_buffer.data, NULL, 10);
           string_free(&token_buffer);
           return token;
@@ -301,7 +301,7 @@ Token get_next_token(void) {
             character == '>' || character == '!') {
           unget_character(character);
           Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
-                                     current_vertical_pos);
+                                     current_horizontal_pos);
           token.value.fp_value = strtod(token_buffer.data, NULL);
           string_free(&token_buffer);
           return token;
@@ -335,7 +335,7 @@ Token get_next_token(void) {
 
         if (character == '"') {
           Token token = create_token(TOKEN_LIT_STRING, current_line,
-                                     current_vertical_pos);
+                                     current_horizontal_pos);
           token.value.str_value = token_buffer.data;
           return token;
         }
@@ -348,13 +348,13 @@ Token get_next_token(void) {
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          return create_token(TOKEN_EOF, current_line, current_vertical_pos);
+          return create_token(TOKEN_EOF, current_line, current_horizontal_pos);
         }
         if (character == '\n') {
           current_line++;
           int comment_vertical_pos = 0;
-          comment_vertical_pos = current_vertical_pos;
-          current_vertical_pos = 0;
+          comment_vertical_pos = current_horizontal_pos;
+          current_horizontal_pos = 0;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_vertical_pos);
         }
@@ -369,31 +369,31 @@ Token get_next_token(void) {
           continue;
         } else {
           unget_character(character);
-          return create_token(TOKEN_DIVIDE, current_line, current_vertical_pos);
+          return create_token(TOKEN_DIVIDE, current_line, current_horizontal_pos);
         }
         continue;
       case STATE_ASSIGN:
         if (character == '=') {
-          return create_token(TOKEN_EQ, current_line, current_vertical_pos);
+          return create_token(TOKEN_EQ, current_line, current_horizontal_pos);
         } else {
           unget_character(character);
-          return create_token(TOKEN_ASSIGN, current_line, current_vertical_pos);
+          return create_token(TOKEN_ASSIGN, current_line, current_horizontal_pos);
         }
         continue;
       case STATE_LESS:
         if (character == '=') {
-          return create_token(TOKEN_LTE, current_line, current_vertical_pos);
+          return create_token(TOKEN_LTE, current_line, current_horizontal_pos);
         } else {
           unget_character(character);
-          return create_token(TOKEN_LT, current_line, current_vertical_pos);
+          return create_token(TOKEN_LT, current_line, current_horizontal_pos);
         }
         continue;
       case STATE_GREATER:
         if (character == '=') {
-          return create_token(TOKEN_GTE, current_line, current_vertical_pos);
+          return create_token(TOKEN_GTE, current_line, current_horizontal_pos);
         } else {
           unget_character(character);
-          return create_token(TOKEN_GT, current_line, current_vertical_pos);
+          return create_token(TOKEN_GT, current_line, current_horizontal_pos);
         }
         continue;
       case STATE_MAIN:
@@ -408,7 +408,7 @@ Token get_next_token(void) {
                 if (next_char == EOF || next_char == '\n' || next_char == ' ') {
                   unget_character(next_char);
                   return create_token(TOKEN_AT_MAIN, current_line,
-                                      current_vertical_pos);
+                                      current_horizontal_pos);
                 } else {
                   terminate(ERRROR_LEXICAL,
                             "Invalid character after '@main' keyword");
