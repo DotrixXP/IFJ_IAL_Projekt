@@ -160,40 +160,9 @@ UTEST(arena_initialization, handles_initial_chunk_allocation_failure) {
   Arena* value = arena_init(0);
   test_reset_failures();
 
-  /* Both reporting failure and keeping an empty arena for a retry are valid;
-   * an empty arena must then behave like any other one. */
-  if (value == NULL) {
-    return;
-  }
-  arena_reset(value);
-  arena_reset(value);
-  test_fail_malloc_after(0);
-  void* failed = arena_alloc(value, 16);
-  test_fail_malloc_after(0);
-  char* failed_copy = arena_strcpy(value, "abc");
-  test_reset_failures();
-  EXPECT_EQ(NULL, failed);
-  EXPECT_EQ(NULL, failed_copy);
-
-  unsigned char* data = arena_alloc(value, 16);
-  char* copy = arena_strcpy(value, "abc");
-  EXPECT_NE(NULL, data);
-  EXPECT_STREQ("abc", copy);
-  if (data != NULL) {
-    check_aligned(utest_result, data);
-    memset(data, 0xb4, 16);
-    check_bytes(utest_result, data, 16, 0xb4);
-  }
-  arena_destroy(value);
-}
-
-/* Run with valgrind: an arena that never got a chunk has only itself to
- * free. */
-UTEST(arena_initialization, arena_without_chunk_can_be_destroyed) {
-  test_fail_malloc_after(1);
-  Arena* value = arena_init(0);
-  test_reset_failures();
-
+  /* arena_init frees the arena and reports failure when the first chunk
+   * cannot be allocated, so no arena without a chunk ever reaches callers. */
+  EXPECT_EQ(NULL, value);
   arena_destroy(value);
 }
 

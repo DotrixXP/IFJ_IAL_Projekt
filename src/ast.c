@@ -351,6 +351,12 @@ bool ast_list_append(Ast* ast, AstList* list, AstNode* node) {
   return true;
 }
 
+/**
+ * @brief Helper function for ast_print. Turns DataType into printable string.
+ *
+ * @param type DataType to be converted
+ * @return Corresponding string, if TYPE_UNKNOWN returns "[?]"
+ */
 static const char* get_data_type_name(DataType type) {
   switch (type) {
     case TYPE_INT:
@@ -368,6 +374,13 @@ static const char* get_data_type_name(DataType type) {
   }
 }
 
+/**
+ * @brief Helper function for ast_print. Used for turning operator types into
+ * printable strings
+ *
+ * @param type Operator type
+ * @return Corresponding operator as string, if not operator returns "[?]"
+ */
 static const char* get_operator(TokenType type) {
   switch (type) {
     case TOKEN_PLUS:
@@ -405,6 +418,11 @@ static const char* get_operator(TokenType type) {
   }
 }
 
+/**
+ * @brief Helper function for ast_print. Used for printing indents to stderr.
+ *
+ * @param indent_amount Number of spaces used for indent
+ */
 static void print_indent(uint32_t indent_amount) {
   for (uint32_t i = 0; i < indent_amount; i++) {
     fputc(' ', stderr);
