@@ -11,12 +11,14 @@
 
 typedef struct Arena Arena;
 
-Arena *arena_init(size_t min_size);
+Arena* arena_init(size_t min_size);
 
-void *arena_alloc(Arena *arena, size_t size);
+void* arena_alloc(Arena* arena, size_t size);
 
-void arena_reset(Arena *arena);
+void arena_reset(Arena* arena);
 
-void arena_destroy(Arena *arena);
+void arena_destroy(Arena* arena);
+
+char* arena_strcpy(Arena* arena, const char* string);
 
 #endif  // ARENA_H

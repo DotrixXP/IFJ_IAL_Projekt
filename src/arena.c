@@ -7,7 +7,9 @@
 #include "arena.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define DEFAULT_CHUNK_SIZE (64 * 1024)
 #define ALIGN (sizeof(void *))
@@ -24,13 +26,17 @@ struct Arena {
 };
 
 static Chunk *create_chunk(size_t min_size) {
-  size_t size = (min_size > DEFAULT_CHUNK_SIZE) ? min_size : DEFAULT_CHUNK_SIZE;
-  Chunk *new_chunk = malloc(sizeof(Chunk) + size);
+  if (SIZE_MAX - sizeof(Chunk) - (ALIGN - 1) < min_size) return NULL;
+
+  size_t required =
+      (min_size > DEFAULT_CHUNK_SIZE) ? min_size : DEFAULT_CHUNK_SIZE;
+  required = ((required + ALIGN - 1) / ALIGN) * ALIGN;
+  Chunk *new_chunk = malloc(sizeof(Chunk) + required);
 
   if (new_chunk) {
     new_chunk->current = 0;
     new_chunk->next = NULL;
-    new_chunk->chunk_size = size;
+    new_chunk->chunk_size = required;
   }
 
   return new_chunk;
@@ -45,10 +51,12 @@ Arena *arena_init(size_t min_size) {
 
 void *arena_alloc(Arena *arena, size_t size) {
   if (!arena || size == 0) return NULL;
+  if (SIZE_MAX - (ALIGN - 1) < size) return NULL;
+
   size_t required = ((size + ALIGN - 1) / ALIGN) * ALIGN;
 
-  if (!arena->current_chunk || arena->current_chunk->current + required >
-                                   arena->current_chunk->chunk_size) {
+  if (!arena->current_chunk || required > (arena->current_chunk->chunk_size -
+                                           arena->current_chunk->current)) {
     Chunk *new_chunk = create_chunk(required);
     if (!new_chunk) return NULL;
 
@@ -86,4 +94,13 @@ void arena_reset(Arena *arena) {
   }
   arena->current_chunk->current = 0;
   arena->current_chunk->next = NULL;
+}
+
+char *arena_strcpy(Arena *arena, const char *string) {
+  if (!string) return NULL;
+  size_t len = strlen(string) + 1;
+  char *copy = (char *)arena_alloc(arena, len);
+
+  if (copy) memcpy(copy, string, len);
+  return copy;
 }

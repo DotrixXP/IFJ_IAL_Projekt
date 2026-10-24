@@ -8,9 +8,11 @@
 #define AST_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "arena.h"
 #include "scanner.h"
+#include "types.h"
 
 typedef enum {
 
@@ -25,16 +27,24 @@ typedef enum {
   AST_NODE_FUNC_DEF,
   AST_NODE_CALL,
   AST_NODE_RETURN,
-  AST_NODE_PROGRAM,
+  AST_NODE_PARAM,
+  AST_NODE_BLOCK,
+  AST_NODE_PROGRAM
 
 } AstNodeType;
 
 typedef struct AstNode AstNode;
-typedef struct AstNodeList AstNodeList;
+typedef struct AstList AstList;
 
-struct AstNodeList {
+typedef struct AstListItem {
   AstNode* node;
-  AstNodeList* next;
+  struct AstListItem* next;
+} AstListItem;
+
+struct AstList {
+  AstListItem* first;
+  AstListItem* last;
+  size_t count;
 };
 
 typedef struct Ast {
@@ -45,12 +55,12 @@ typedef struct Ast {
 
 struct AstNode {
   AstNodeType type;
+  DataType data_type;
   size_t line;
-  size_t vertical_pos;
+  size_t horizontal_pos;
 
   union {
     struct {
-      TokenType lit_type;
       TokenValue value;
     } Literal;
 
@@ -61,13 +71,12 @@ struct AstNode {
     struct {
       char* name;
       bool is_mutable;
-      TokenType type;
       AstNode* assign_branch;
     } VarDecl;
 
     struct {
       TokenType op;
-      AstNode* op_branch;
+      AstNode* op_node;
     } UnaryOp;
 
     struct {
@@ -77,74 +86,97 @@ struct AstNode {
     } BinaryOp;
 
     struct {
-      AstNode* left_expr;
+      char* dest_name;
       AstNode* right_expr;
     } Assignment;
 
     struct {
       AstNode* condition;
-      AstNodeList* if_branch;
-      AstNodeList* else_branch;
+      AstNode* if_branch;
+      AstNode* else_branch;
     } IfStmt;
 
     struct {
       AstNode* condition;
-      AstNodeList* body;
+      AstNode* body;
     } WhileStmt;
 
     struct {
       char* name;
-      AstNodeList* params;
-      TokenType return_type;
-      AstNodeList* body;
+      bool is_main;
+      DataType return_type;
+      AstList params;
+      AstNode* body;
     } FuncDef;
 
     struct {
       char* func_name;
-      AstNodeList* args;
-    } CallStmt;
+      AstList args;
+    } Call;
 
     struct {
       AstNode* expr;
     } ReturnStmt;
 
     struct {
-      AstNodeList* branch_list;
+      char* name;
+    } Param;
+
+    struct {
+      AstList branch_list;
+    } Block;
+
+    struct {
+      AstList body;
     } Program;
   } data;
 };
 
-Ast ast_init(size_t size);
+bool ast_init(Ast* ast, size_t size);
 void ast_reset(Ast* ast);
 void ast_destroy(Ast* ast);
 
-AstNode* ast_create_literal(Ast* ast, const Token* token);
-AstNode* ast_create_identifier(Ast* ast, const Token* token);
+AstNode* ast_create_literal(Ast* ast, const Token* token, DataType data_type);
+AstNode* ast_create_identifier(Ast* ast, const Token* token,
+                               DataType data_type);
 
-AstNode* ast_create_var_decl(Ast* ast, const Token* token, const TokenType type,
+AstNode* ast_create_var_decl(Ast* ast, const Token* token, DataType data_type,
                              bool is_mutable, AstNode* assign_branch);
 
-AstNode* ast_create_unary_op(Ast* ast, const Token* token, AstNode* op_branch);
+AstNode* ast_create_unary_op(Ast* ast, const Token* token, AstNode* op_node);
 AstNode* ast_create_binary_op(Ast* ast, const Token* token,
                               AstNode* left_branch, AstNode* right_branch);
 
-AstNode* ast_create_assignment(Ast* ast, const Token* token, AstNode* left_expr,
+AstNode* ast_create_assignment(Ast* ast, const Token* token,
                                AstNode* right_expr);
 AstNode* ast_create_if(Ast* ast, const Token* token, AstNode* condition,
-                       AstNodeList* if_branch, AstNodeList* else_branch);
+                       AstNode* if_branch, AstNode* else_branch);
 AstNode* ast_create_while(Ast* ast, const Token* token, AstNode* condition,
-                          AstNodeList* body);
+                          AstNode* body);
 
-AstNode* ast_create_func_def(Ast* ast, const Token* token,
-                             const TokenType return_type, AstNodeList* params,
-                             AstNodeList* body);
-AstNode* ast_create_call(Ast* ast, const Token* token, AstNodeList* args);
+AstNode* ast_create_func_def(Ast* ast, const Token* token, DataType return_type,
+                             AstList* params, AstNode* body, bool is_main);
+AstNode* ast_create_call(Ast* ast, const Token* token, AstList* args);
 AstNode* ast_create_return(Ast* ast, const Token* token, AstNode* expr);
-AstNode* ast_create_program(Ast* ast, AstNodeList* branch_list);
+AstNode* ast_create_param(Ast* ast, const Token* token, DataType data_type);
+AstNode* ast_create_block(Ast* ast, AstList* branch_list);
+AstNode* ast_create_program(Ast* ast, AstList* body);
 
-AstNodeList* ast_list_append(Ast* ast, AstNodeList* list, AstNode* node);
+/**
+ * @brief Appends a node to the end of list, sets first and last accordingly and
+ * increments count.
+ *
+ * @warning Empty list has to be zeroed before first append with
+ * AstList list = {0};
+ *
+ * @param ast Pointer to the ast that the list belongs to
+ * @param list Pointer to the list to be modified
+ * @param node Pointer to the node that will be appended
+ * @return true if successful, false if list or node is NULL or arena allocation
+ * failed
+ */
+bool ast_list_append(Ast* ast, AstList* list, AstNode* node);
 
-void ast_print(const AstNode* node);
+void ast_print(const AstNode* node, uint32_t indent_amount);
 
 #endif  // AST_H
-#define AST_H
