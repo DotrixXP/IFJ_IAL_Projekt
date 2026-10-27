@@ -8,6 +8,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +73,7 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
         EXPECT_EQ(expected[i].value.int_value, actual.value.int_value);
         break;
       case TOKEN_LIT_DOUBLE:
+        EXPECT_TRUE(isfinite(actual.value.fp_value));
         EXPECT_NEAR(expected[i].value.fp_value, actual.value.fp_value, 1e-12);
         break;
       case TOKEN_IDENTIFIER:
@@ -103,14 +105,12 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
 }
 
 static void check_rejected_input(int* utest_result) {
-  /* Check rejection only, without depending on diagnostic wording. The
-   * scanner may return TOKEN_ERROR or terminate with EXIT_FAILURE. */
+  /* Invalid input must terminate with the requested error code. Returning
+   * TOKEN_ERROR or reaching EOF does not verify that contract. */
   for (size_t i = 0; i < 1024; ++i) {
     Token token = get_next_token();
     release_token(token);
-    if (token.type == TOKEN_ERROR) {
-      return;
-    }
+    ASSERT_NE(TOKEN_ERROR, token.type);
     ASSERT_NE(TOKEN_EOF, token.type);
   }
   ASSERT_TRUE(0 && "Scanner did not reject the invalid input");
@@ -118,7 +118,7 @@ static void check_rejected_input(int* utest_result) {
 
 static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
-                        int expect_rejection,
+                        int expected_exit_code,
                         void (*arm_failure)(size_t), size_t successful_calls) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
@@ -140,7 +140,7 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
       arm_failure(successful_calls);
     }
     int child_result = UTEST_TEST_PASSED;
-    if (expect_rejection) {
+    if (expected_exit_code != 0) {
       check_rejected_input(&child_result);
     } else {
       check_tokens(&child_result, expected, count);
@@ -162,7 +162,8 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   }
   ASSERT_TRUE(WIFEXITED(status));
   int code = WEXITSTATUS(status);
-  if (expect_rejection && code == EXIT_FAILURE) {
+  if (expected_exit_code != 0) {
+    EXPECT_EQ(expected_exit_code, code);
     return;
   }
   if (code != EXIT_SUCCESS) {
@@ -174,25 +175,32 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
 
 static void run_scanner(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
-                        int expect_rejection) {
+                        int expected_exit_code) {
   run_scanner_with_failure(utest_result, input, expected, count,
-                           expect_rejection, NULL, 0);
+                           expected_exit_code, NULL, 0);
 }
 
-static void check_text(int* utest_result, const char* source,
-                       const ExpectedToken* expected, size_t count) {
+static void check_text_with_exit_code(int* utest_result, const char* source,
+                       const ExpectedToken* expected, size_t count,
+                       int expected_exit_code) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
-    run_scanner(utest_result, input, expected, count, expected == NULL);
+    run_scanner(utest_result, input, expected, count, expected_exit_code);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
     *utest_result = UTEST_TEST_FAILURE;
   }
   fclose(input);
+}
+
+static void check_text(int* utest_result, const char* source,
+                       const ExpectedToken* expected, size_t count) {
+  check_text_with_exit_code(utest_result, source, expected, count,
+                            expected == NULL ? 1 : 0);
 }
 
 static void check_scanner_failure(int* utest_result, const char* source,
@@ -283,6 +291,14 @@ UTEST(scanner, double_values) {
 UTEST(scanner, long_numeric_literals_preserve_values) {
   CHECK_TEXT("123456789012345678 123456789012345.25",
              I(INT64_C(123456789012345678)), D(123456789012345.25));
+}
+
+UTEST(scanner, leading_zeroes_do_not_make_an_integer_out_of_range) {
+  CHECK_TEXT("00000000000000000000000000000000000000000042", I(42));
+}
+
+UTEST(scanner, integer_part_of_double_may_exceed_integer_range) {
+  CHECK_TEXT("1000000000000000000000000000000.0", D(1e30));
 }
 
 UTEST(scanner, boolean_keyword) {
@@ -399,13 +415,149 @@ UTEST(scanner, comment_only_line) {
   CHECK_TEXT("// comment\n", P(EOL, 1, 11));
 }
 
+UTEST(scanner, line_comments_ignore_block_delimiters) {
+  CHECK_TEXT("1// /* unclosed /* */\n2// */ /*", I(1), K(EOL), I(2));
+}
+
 UTEST(scanner, block_comments_preserve_token_boundaries) {
   CHECK_TEXT("1/* ignore / + 99 */+/* ** */2/**/", I(1), K(PLUS), I(2));
 }
 
-UTEST(scanner, multiline_block_comment_resumes_after_eol) {
-  CHECK_TEXT("1/* first\nsecond*\nthird */+2", I(1), P(EOL, 1, 10),
-             P(EOL, 2, 8), P(PLUS, 3, 9), I(2));
+/* Required behavior: nested comments, one logical EOL per multiline comment,
+ * and EOL suppression inside parentheses. These are regression targets even
+ * while scanner.c still implements the older behavior. */
+UTEST(scanner, inline_block_comment_separates_identifiers) {
+  CHECK_TEXT("left/**/right", ID("left"), ID("right"));
+}
+
+UTEST(scanner, nested_block_comment_keeps_outer_text_hidden) {
+  CHECK_TEXT("1/* outer /* inner */ still outer */+2", I(1), K(PLUS), I(2));
+}
+
+UTEST(scanner, block_comments_support_three_levels) {
+  CHECK_TEXT("a/* outer /* middle /* inner */ middle */ outer */b",
+             ID("a"), ID("b"));
+}
+
+UTEST(scanner, sibling_nested_comments_keep_outer_comment_open) {
+  CHECK_TEXT("a/* /* first */ between /* second */ end */b",
+             ID("a"), ID("b"));
+}
+
+UTEST(scanner, adjacent_nested_delimiters) {
+  CHECK_TEXT("a/*/**/*/b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, consecutive_stars_do_not_hide_comment_end) {
+  CHECK_TEXT("a/* outer /* inner ***/ outer ***/b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, line_comment_marker_inside_block_is_ordinary_text) {
+  CHECK_TEXT("a/* // does not hide */b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, quotes_inside_block_do_not_hide_nested_delimiters) {
+  CHECK_TEXT("a/* \" /* inner */ \" outer */b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, multiline_block_comment_emits_one_eol_and_preserves_position) {
+  CHECK_TEXT("1/* first\nsecond*\nthird */  \n  2", I(1), K(EOL),
+             PI(2, 4, 3));
+}
+
+UTEST(scanner, multiline_block_comment_at_eof_emits_one_eol) {
+  CHECK_TEXT("1/* first\nsecond\nthird */", I(1), K(EOL), K(EOF), K(EOF));
+}
+
+UTEST(scanner, comment_only_multiline_input_emits_one_eol) {
+  CHECK_TEXT("/* first\nsecond\nthird */", K(EOL));
+}
+
+UTEST(scanner, newline_after_multiline_comment_does_not_duplicate_eol) {
+  CHECK_TEXT("1/* first\nlast */\n2", I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, blank_line_after_multiline_comment_keeps_its_eol) {
+  CHECK_TEXT("1/* first\nlast */\n\n2", I(1), K(EOL), K(EOL), PI(2, 4, 1));
+}
+
+UTEST(scanner, nested_multiline_comment_emits_one_eol) {
+  CHECK_TEXT("1/* outer /* inner\n*/ outer\n*/\n2",
+             I(1), K(EOL), PI(2, 4, 1));
+}
+
+UTEST(scanner, line_comment_may_follow_multiline_comment) {
+  CHECK_TEXT("1/* first\nlast */ // ignored /*\n2",
+             I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, line_comment_at_eof_keeps_pending_multiline_eol) {
+  CHECK_TEXT("1/* first\nlast */ // no final newline",
+             I(1), P(EOL, 2, 27), P(EOF, 2, 27), P(EOF, 2, 27));
+}
+
+UTEST(scanner, inline_block_comment_may_follow_multiline_comment) {
+  CHECK_TEXT("1/* first\nlast */ /**/\n2", I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, newline_between_parameters_is_ignored) {
+  CHECK_TEXT("(param,\n param1)", K(LPAREN), ID("param"), K(COMMA),
+             ID("param1"), K(RPAREN));
+}
+
+UTEST(scanner, newlines_around_parenthesized_value_preserve_positions) {
+  CHECK_TEXT("(\n  1\n)\n2", P(LPAREN, 1, 1), PI(1, 2, 3),
+             P(RPAREN, 3, 1), P(EOL, 3, 2), PI(2, 4, 1));
+}
+
+UTEST(scanner, nested_parentheses_keep_newlines_suppressed) {
+  CHECK_TEXT("(1,\n (2,\n 3),\n 4)\n5",
+             K(LPAREN), I(1), K(COMMA), K(LPAREN), I(2), K(COMMA), I(3),
+             K(RPAREN), K(COMMA), I(4), K(RPAREN), K(EOL), I(5));
+}
+
+UTEST(scanner, blank_lines_inside_parentheses_are_ignored) {
+  CHECK_TEXT("(1,\n\n 2)\n\n3", K(LPAREN), I(1), K(COMMA), I(2),
+             K(RPAREN), K(EOL), K(EOL), I(3));
+}
+
+UTEST(scanner, line_comment_newline_inside_parentheses_is_ignored) {
+  CHECK_TEXT("(1,// ignored ) /*\n 2)\n3", K(LPAREN), I(1), K(COMMA),
+             I(2), K(RPAREN), K(EOL), I(3));
+}
+
+UTEST(scanner, multiline_comment_inside_parentheses_does_not_emit_eol) {
+  CHECK_TEXT("(1,/* first\nsecond\nlast */\n 2)\n3",
+             K(LPAREN), I(1), K(COMMA), I(2), K(RPAREN), K(EOL),
+             PI(3, 5, 1));
+}
+
+UTEST(scanner, nested_comment_inside_parentheses_does_not_emit_eol) {
+  CHECK_TEXT("(1,/* outer /* inner\n*/ outer */\n 2)\n3",
+             K(LPAREN), I(1), K(COMMA), I(2), K(RPAREN), K(EOL), I(3));
+}
+
+/* These check lexical output only. An unclosed parenthesis at EOF is left
+ * for the parser, while the scanner must still suppress the pending EOL. */
+UTEST(scanner, line_comment_at_eof_inside_parentheses_has_no_eol) {
+  CHECK_TEXT("(1,// no final newline", K(LPAREN), I(1), K(COMMA),
+             K(EOF), K(EOF));
+}
+
+UTEST(scanner, multiline_comment_then_line_comment_at_eof_inside_parentheses) {
+  CHECK_TEXT("(1,/* first\nlast */ // no final newline",
+             K(LPAREN), I(1), K(COMMA), P(EOF, 2, 27), P(EOF, 2, 27));
+}
+
+UTEST(scanner, multiline_comment_at_eof_inside_parentheses_has_no_eol) {
+  CHECK_TEXT("(1,/* first\nlast */", K(LPAREN), I(1), K(COMMA),
+             P(EOF, 2, 7), P(EOF, 2, 7));
+}
+
+UTEST(scanner, parentheses_in_strings_and_comments_do_not_change_depth) {
+  CHECK_TEXT("\"(\"/* ( */\n(\")\",/* ) */\n1)\n2",
+             S("("), K(EOL), K(LPAREN), S(")"), K(COMMA), I(1),
+             K(RPAREN), K(EOL), I(2));
 }
 
 UTEST(scanner, slash_at_eof_is_division) {
@@ -450,6 +602,19 @@ REJECT_TEST(non_ascii_outside_string, "\xc5\xbe")
 REJECT_TEST(unterminated_block_comment, "/* comment")
 REJECT_TEST(unterminated_block_comment_after_star, "/* comment*")
 REJECT_TEST(unterminated_multiline_block_comment, "/* first\nsecond")
+REJECT_TEST(unterminated_outer_comment_after_inner_closes, "/* outer /* inner */")
+REJECT_TEST(unterminated_inner_block_comment, "/* outer /* inner")
+REJECT_TEST(unterminated_outer_comment_after_two_inner_closures,
+            "/* outer /* middle /* inner */ middle */")
+REJECT_TEST(unterminated_nested_comment_after_newline,
+            "/* outer\n/* inner */")
+REJECT_TEST(unterminated_nested_comment_in_parentheses,
+            "(1, /* outer /* inner */")
+REJECT_TEST(opening_delimiter_cannot_also_close_comment, "/*/")
+REJECT_TEST(nested_opening_delimiter_cannot_also_close_comment, "/*/*/")
+REJECT_TEST(integer_literal_overflow, "99999999999999999999999999999999999999")
+REJECT_TEST(negative_integer_literal_overflow,
+            "-99999999999999999999999999999999999999")
 REJECT_TEST(unknown_character, "$")
 REJECT_TEST(lone_exclamation_mark, "!")
 REJECT_TEST(unknown_annotation, "@other")
@@ -457,6 +622,29 @@ REJECT_TEST(main_annotation_with_suffix, "@mainExtra")
 REJECT_TEST(incomplete_main_annotation_m, "@m")
 REJECT_TEST(incomplete_main_annotation_ma, "@ma")
 REJECT_TEST(incomplete_main_annotation_mai, "@mai")
+
+UTEST(scanner_rejects, double_literal_overflow) {
+  char source[403];
+  memset(source, '9', 400);
+  memcpy(source + 400, ".0", 3);
+  check_text(utest_result, source, NULL, 0);
+}
+
+/* The trailing-token restriction is syntactic, so these expect code 2,
+ * rather than accepting a lexical error as a successful rejection. */
+#define REJECT_SYNTAX_TEST(name, source)                         \
+  UTEST(scanner_rejects_syntax, name) {                          \
+    check_text_with_exit_code(utest_result, source, NULL, 0, 2); \
+  }
+
+REJECT_SYNTAX_TEST(identifier_after_multiline_comment, "1/* first\nlast */next")
+REJECT_SYNTAX_TEST(operator_after_multiline_comment, "1/* first\nlast */+2")
+REJECT_SYNTAX_TEST(division_after_multiline_comment, "1/* first\nlast */ / 2")
+REJECT_SYNTAX_TEST(division_at_eof_after_multiline_comment, "1/* first\nlast */ /")
+REJECT_SYNTAX_TEST(token_after_nested_multiline_comment,
+                   "1/* outer /* inner\n*/ outer */ 2")
+REJECT_SYNTAX_TEST(token_after_multiline_comment_in_parentheses,
+                   "(1,/* first\nlast */ 2)")
 
 UTEST(scanner, factorial_scala_complete_token_stream) {
   /* Read the real fixture, rather than a simplified copy. All EOLs, including
