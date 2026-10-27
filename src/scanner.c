@@ -666,10 +666,6 @@ Token get_next_token(EOLFlag eol_flag) {
         }
         continue;
     }
-
-    if (state != STATE_START && state != STATE_IDENTIFIER_OR_KEYWORD) {
-      expecting_func_identifier = false;
-    }
   }
 
   exit(-1);
