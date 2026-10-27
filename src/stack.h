@@ -8,11 +8,18 @@
 #define STACK_H__
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-typedef struct Stack Stack;
 typedef struct StackItem {
-    int data; // TODO: placeholder for the proper struct
+    int64_t data;
 } StackItem;
+
+typedef struct Stack {
+    size_t size; // Size of the stack
+    size_t top; // Index of the top item
+    StackItem **items; // Array of items
+} Stack;
 
 /**
  * @brief Initializes a new stack.
@@ -31,9 +38,10 @@ void stack_destroy(Stack *stack);
 /**
  * @brief Creates a new stack item.
  *
+ * @param value The value to store in the new stack item.
  * @return Pointer to the new stack item, or NULL if allocation fails.
  */
-StackItem *create_stack_item(void);
+StackItem *create_stack_item(int64_t value);
 
 /**
  * @brief Destroys a stack item.
@@ -58,10 +66,9 @@ bool stack_push(Stack *stack, StackItem *item);
  * storage is freed.
  *
  * @param stack Pointer to the stack.
- * @param item Output object that receives the popped item.
  * @return true on success, false if an argument is NULL or the stack is empty.
  */
-bool stack_pop(Stack *stack, StackItem *item);
+bool stack_pop(Stack *stack);
 
 /**
  * @brief Copies the top item without removing it.

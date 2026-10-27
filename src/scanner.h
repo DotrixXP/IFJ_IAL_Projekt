@@ -83,11 +83,12 @@ typedef struct {
     TokenValue value;
     TokenType type;
     size_t line;
-    size_t vertical_pos;
+    size_t horizontal_pos;
 } Token;
 
 FunctionList *scanner_get_function_list(void);
 void scanner_free_function_list(void);
+void scanner_free_stack(void);
 Token get_next_token(EOLFlag eol_flag);
 
 #endif  // SCANNER_H
