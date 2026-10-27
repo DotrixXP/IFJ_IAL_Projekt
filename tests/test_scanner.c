@@ -63,9 +63,10 @@ static void release_token(Token token) {
 }
 
 static void check_tokens(int* utest_result, const ExpectedToken* expected,
-                         size_t count, EOLFlag eol_flag) {
+                         size_t count, EOLFlag eol_flag,
+                         const EOLFlag* flags, int check_eof) {
   for (size_t i = 0; i < count; ++i) {
-    Token actual = get_next_token(eol_flag);
+    Token actual = get_next_token(flags == NULL ? eol_flag : flags[i]);
     if (actual.type != expected[i].type) {
       fprintf(stderr, "Token %zu at %zu:%zu: expected type %d, got %d\n",
               i, actual.line, actual.vertical_pos, (int)expected[i].type,
@@ -104,9 +105,18 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
     }
   }
 
-  Token end = get_next_token(EOL_OPTIONAL);
-  release_token(end);
-  ASSERT_EQ(TOKEN_EOF, end.type);
+  if (check_eof) {
+    Token end = get_next_token(EOL_OPTIONAL);
+    release_token(end);
+    ASSERT_EQ(TOKEN_EOF, end.type);
+  }
+}
+
+/* Sequence tests must reject at this call, not at some later line ending. */
+static void check_rejected_token(int* utest_result, EOLFlag eol_flag) {
+  Token token = get_next_token(eol_flag);
+  release_token(token);
+  EXPECT_EQ(TOKEN_ERROR, token.type);
 }
 
 static void check_rejected_input(int* utest_result, EOLFlag eol_flag) {
@@ -127,7 +137,7 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
                         int expect_rejection,
                         void (*arm_failure)(size_t), size_t successful_calls,
-                        EOLFlag eol_flag) {
+                        EOLFlag eol_flag, const EOLFlag* flags) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
    * calls are made in the parent, so every child starts in the initial state. */
@@ -148,10 +158,16 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
       arm_failure(successful_calls);
     }
     int child_result = UTEST_TEST_PASSED;
-    if (expect_rejection) {
+    if (flags != NULL) {
+      check_tokens(&child_result, expected, count, eol_flag, flags,
+                   !expect_rejection);
+      if (expect_rejection && child_result == UTEST_TEST_PASSED) {
+        check_rejected_token(&child_result, flags[count]);
+      }
+    } else if (expect_rejection) {
       check_rejected_input(&child_result, eol_flag);
     } else {
-      check_tokens(&child_result, expected, count, eol_flag);
+      check_tokens(&child_result, expected, count, eol_flag, NULL, 1);
     }
     fflush(NULL);
     test_child_exit(child_result == UTEST_TEST_PASSED ? EXIT_SUCCESS
@@ -184,7 +200,7 @@ static void run_scanner(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
                         int expect_rejection) {
   run_scanner_with_failure(utest_result, input, expected, count,
-                           expect_rejection, NULL, 0, EOL_OPTIONAL);
+                           expect_rejection, NULL, 0, EOL_OPTIONAL, NULL);
 }
 
 static void check_text_with_flag(int* utest_result, const char* source,
@@ -196,7 +212,27 @@ static void check_text_with_flag(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
-                             expected == NULL, NULL, 0, eol_flag);
+                             expected == NULL, NULL, 0, eol_flag, NULL);
+  } else {
+    EXPECT_EQ(length, written);
+    EXPECT_EQ(0, ferror(input));
+    *utest_result = UTEST_TEST_FAILURE;
+  }
+  fclose(input);
+}
+
+/* flags has one entry per expected token, plus the rejected call if requested. */
+static void check_text_with_flags(int* utest_result, const char* source,
+                                  const EOLFlag* flags,
+                                  const ExpectedToken* expected, size_t count,
+                                  int expect_rejection) {
+  FILE* input = tmpfile();
+  ASSERT_NE(NULL, input);
+  size_t length = strlen(source);
+  size_t written = fwrite(source, 1, length, input);
+  if (written == length && fseek(input, 0, SEEK_SET) == 0) {
+    run_scanner_with_failure(utest_result, input, expected, count,
+                             expect_rejection, NULL, 0, EOL_OPTIONAL, flags);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -214,7 +250,7 @@ static void check_scanner_failure(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, NULL, 0, 1,
-                             arm_failure, successful_calls, EOL_OPTIONAL);
+                             arm_failure, successful_calls, EOL_OPTIONAL, NULL);
   } else {
     *utest_result = UTEST_TEST_FAILURE;
   }
@@ -235,6 +271,102 @@ UTEST(scanner, eol_required_rejects_a_non_empty_line) {
 
 UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
   check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
+}
+
+UTEST(scanner, eol_required_accepts_a_line_comment_before_newline) {
+  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "  // comment\n", P(EOL, 1, 13));
+}
+
+UTEST(scanner, eol_required_accepts_a_block_comment_before_newline) {
+  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "/* comment */\n", P(EOL, 1, 14));
+}
+
+UTEST(scanner, eol_required_accepts_newlines_inside_a_block_comment) {
+  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "/* first\nsecond*\nthird */\n",
+                      P(EOL, 1, 9), P(EOL, 2, 8), P(EOL, 3, 9));
+}
+
+UTEST(scanner, eol_required_rejects_a_token_after_a_block_comment) {
+  const EOLFlag flags[] = {EOL_REQUIRED};
+  check_text_with_flags(utest_result, "/* comment */42\n", flags, NULL, 0, 1);
+}
+
+UTEST(scanner, eol_forbidden_rejects_a_line_comment_newline) {
+  const EOLFlag flags[] = {EOL_FORBIDDEN};
+  check_text_with_flags(utest_result, "// comment\n", flags, NULL, 0, 1);
+}
+
+UTEST(scanner, eol_forbidden_rejects_a_block_comment_newline) {
+  const EOLFlag flags[] = {EOL_FORBIDDEN};
+  check_text_with_flags(utest_result, "/* comment\n*/", flags, NULL, 0, 1);
+}
+
+UTEST(scanner, eol_forbidden_rejects_a_block_comment_newline_after_star) {
+  const EOLFlag flags[] = {EOL_FORBIDDEN};
+  check_text_with_flags(utest_result, "/* comment*\n*/", flags, NULL, 0, 1);
+}
+
+UTEST(scanner, eol_forbidden_skips_inline_block_comments) {
+  CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "/* before */42/**/+/* after */7",
+                      PI(42, 1, 14), P(PLUS, 1, 19), PI(7, 1, 31));
+}
+
+UTEST(scanner, eol_forbidden_accepts_a_line_comment_ending_at_eof) {
+  CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "// comment", P(EOF, 1, 10));
+}
+
+UTEST(scanner, eol_flags_can_change_between_tokens) {
+  const EOLFlag flags[] = {EOL_FORBIDDEN, EOL_REQUIRED, EOL_OPTIONAL,
+                           EOL_FORBIDDEN, EOL_REQUIRED};
+  const ExpectedToken expected[] = {PI(1, 1, 1), P(EOL, 1, 2),
+                                     P(EOL, 2, 1), PI(2, 3, 1),
+                                     P(EOL, 3, 2)};
+  check_text_with_flags(utest_result, "1\n\n2\n", flags, expected,
+                        COUNT(expected), 0);
+}
+
+UTEST(scanner, eol_forbidden_checks_a_newline_left_by_token_lookahead) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
+  const ExpectedToken expected[] = {I(42)};
+  check_text_with_flags(utest_result, "42\n", flags, expected,
+                        COUNT(expected), 1);
+}
+
+UTEST(scanner, eol_required_accepts_a_trailing_comment_after_an_identifier) {
+  const EOLFlag flags[] = {EOL_FORBIDDEN, EOL_REQUIRED};
+  const ExpectedToken expected[] = {ID("result"), P(EOL, 1, 16)};
+  check_text_with_flags(utest_result, "result // value\n", flags, expected,
+                        COUNT(expected), 0);
+}
+
+UTEST(scanner, eol_forbidden_checks_a_resumed_block_comment) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
+  const ExpectedToken expected[] = {P(EOL, 1, 9)};
+  check_text_with_flags(utest_result, "/* first\nsecond\n*/", flags, expected,
+                        COUNT(expected), 1);
+}
+
+UTEST(scanner, eol_forbidden_checks_a_resumed_block_comment_after_star) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
+  const ExpectedToken expected[] = {P(EOL, 1, 9)};
+  check_text_with_flags(utest_result, "/* first\nsecond*\n*/", flags, expected,
+                        COUNT(expected), 1);
+}
+
+UTEST(scanner, eol_required_accepts_a_resumed_block_comment) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED, EOL_REQUIRED,
+                           EOL_FORBIDDEN};
+  const ExpectedToken expected[] = {P(EOL, 1, 9), P(EOL, 2, 8),
+                                     P(EOL, 3, 9), PI(42, 4, 2)};
+  check_text_with_flags(utest_result, "/* first\nsecond*\nthird */\n42",
+                        flags, expected, COUNT(expected), 0);
+}
+
+UTEST(scanner, eol_required_rejects_a_token_after_a_resumed_block_comment) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED};
+  const ExpectedToken expected[] = {P(EOL, 1, 9)};
+  check_text_with_flags(utest_result, "/* first\nsecond */42\n", flags,
+                        expected, COUNT(expected), 1);
 }
 
 /* Also inject failures of the string dependency at append sites that cannot
