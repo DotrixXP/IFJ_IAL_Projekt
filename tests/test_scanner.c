@@ -687,6 +687,9 @@ UTEST(scanner, brackets_do_not_create_logical_indentation) {
              ID("value"), K(EOL), K(RPAREN), K(DEDENT), K(EOF));
 }
 
+REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
+REJECT_TEST(brackets_invalid_closing_bracket_indentation, "def f\n (\n  value\n  )\n x")
+
 UTEST(scanner, nested_indentation_widths_need_not_match) {
   CHECK_TEXT("def f\n x\n   y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
              ID("x"), K(EOL), K(INDENT), ID("y"), K(DEDENT), K(DEDENT));

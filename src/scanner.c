@@ -118,8 +118,11 @@ static void process_line_indentation(void) {
   int64_t top_indent_level = top_item.data;
 
   if (bracket_depth > 0) {
-    if (current_indent_level <= bracket_base_indent &&
-        !line_starts_with_closing_bracket) {
+    if (line_starts_with_closing_bracket) {
+      if (current_indent_level != bracket_base_indent) {
+        terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+      }
+    } else if (current_indent_level <= bracket_base_indent) {
       terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
     }
 
