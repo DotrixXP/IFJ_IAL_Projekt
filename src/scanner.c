@@ -102,7 +102,11 @@ static void count_leading_space(void) {
   current_indent_level++;
 }
 
-static Token create_eol_token(void) {
+static Token create_eol_token(EOLFlag eol_flag) {
+  if (eol_flag == EOL_FORBIDDEN) {
+    terminate(ERRROR_LEXICAL, "Unexpected end of line");
+  }
+
   size_t line = current_line;
   size_t horizontal_pos = current_horizontal_pos;
 
@@ -184,7 +188,9 @@ Token get_next_token(EOLFlag eol_flag) {
           continue;
         }
 
-        if (eol_flag == EOL_REQUIRED && character != '\n') {
+        if (eol_flag == EOL_REQUIRED &&
+            character != '\n' &&
+            character != '/') {
           terminate(ERRROR_LEXICAL, "Expected end of line");
         }
 
@@ -541,6 +547,10 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
+
           current_line++;
           int comment_horizontal_pos = 0;
           comment_horizontal_pos = current_horizontal_pos;
@@ -559,6 +569,8 @@ Token get_next_token(EOLFlag eol_flag) {
           state = STATE_BLOCK_COMMENT;
           block_comment_state = STATE_BLOCK_COMMENT;
           continue;
+        } else if (eol_flag == EOL_REQUIRED) {
+          terminate(ERRROR_LEXICAL, "Expected end of line");
         } else {
           unget_character(character);
           return create_token(TOKEN_DIVIDE, current_line,
@@ -626,7 +638,7 @@ Token get_next_token(EOLFlag eol_flag) {
 
         if (character == '\n') {
           block_comment_state = state;
-          return create_eol_token();
+          return create_eol_token(eol_flag);
         }
         continue;
       case STATE_BLOCK_COMMENT_STAR:
@@ -650,7 +662,7 @@ Token get_next_token(EOLFlag eol_flag) {
         block_comment_state = state;
 
         if (character == '\n') {
-          return create_eol_token();
+          return create_eol_token(eol_flag);
         }
         continue;
     }
