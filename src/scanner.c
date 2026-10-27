@@ -7,8 +7,8 @@
 
 #include <ctype.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "dynamic_string.h"
@@ -38,16 +38,19 @@ static size_t current_line = 1;
 static size_t current_horizontal_pos = 0;
 
 static FunctionList* function_list = NULL;
-static TokenType previous_token_type;
-static bool previous_token_loaded = false;
 static bool expecting_func_identifier = false;
+
 static bool tab_flag = false;
 static bool at_line_start = true;
+static bool line_layout_processed = true;  // skips first line indentation check
+static bool line_starts_with_closing_bracket = false;
 
-static Stack *indent_stack = NULL;
+static Stack* indent_stack = NULL;
 static int64_t current_indent_level = 0;
 static size_t pending_dedents = 0;
+static size_t pending_indents = 0;
 static size_t bracket_depth = 0;
+static int64_t bracket_base_indent = 0;
 
 FunctionList* scanner_get_function_list(void) { return function_list; }
 
@@ -72,14 +75,19 @@ void check_tab_flag(void) {
   }
 }
 
+void reset_flags(void) {
+  tab_flag = false;
+  at_line_start = true;
+  line_starts_with_closing_bracket = false;
+  line_layout_processed = false;
+}
+
 static Token create_token(TokenType type, size_t line, size_t horizontal_pos) {
   Token token;
   token.type = type;
   token.line = line;
   token.horizontal_pos = horizontal_pos;
   token.value.int_value = 0;
-  previous_token_type = type;
-  previous_token_loaded = true;
   return token;
 }
 
@@ -98,8 +106,49 @@ static void unget_character(int character) {
   }
 }
 
-static void count_leading_space(void) {
-  current_indent_level++;
+static void count_leading_space(void) { current_indent_level++; }
+
+static void process_line_indentation(void) {
+  StackItem top_item;
+
+  if (!stack_peek(indent_stack, &top_item)) {
+    terminate(INTERNAL_ERROR, "Failed to inspect indentation stack");
+  }
+
+  int64_t top_indent_level = top_item.data;
+
+  if (bracket_depth > 0) {
+    if (current_indent_level <= bracket_base_indent &&
+        !line_starts_with_closing_bracket) {
+      terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+    }
+
+    return;
+  }
+
+  if (current_indent_level > top_indent_level) {
+    StackItem* item = create_stack_item(current_indent_level);
+    if (item == NULL || !stack_push(indent_stack, item)) {
+      destroy_stack_item(item);
+      terminate(INTERNAL_ERROR, "Failed to push indent level");
+    }
+
+    pending_indents++;
+    return;
+  }
+
+  if (current_indent_level < top_indent_level) {
+    while (stack_peek(indent_stack, &top_item) &&
+           top_item.data > current_indent_level) {
+      stack_pop(indent_stack);
+      pending_dedents++;
+    }
+
+    if (!stack_peek(indent_stack, &top_item) ||
+        top_item.data != current_indent_level) {
+      terminate(ERRROR_LEXICAL, "Invalid indentation level");
+    }
+  }
 }
 
 static Token create_eol_token(EOLFlag eol_flag) {
@@ -113,7 +162,7 @@ static Token create_eol_token(EOLFlag eol_flag) {
   current_line++;
   current_horizontal_pos = 0;
   current_indent_level = 0;
-  at_line_start = true;
+  reset_flags();
 
   return create_token(TOKEN_EOL, line, horizontal_pos);
 }
@@ -134,10 +183,14 @@ Token get_next_token(EOLFlag eol_flag) {
     }
   }
 
+  if (pending_indents > 0) {
+    pending_indents--;
+    return create_token(TOKEN_INDENT, current_line, current_horizontal_pos);
+  }
+
   if (pending_dedents > 0) {
     pending_dedents--;
-    return create_token(TOKEN_DEDENT, current_line,
-                        current_horizontal_pos);
+    return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
   }
 
   while (1) {
@@ -150,19 +203,8 @@ Token get_next_token(EOLFlag eol_flag) {
           bool success = stack_peek(indent_stack, &top_item);
 
           if (success) {
-            int64_t top_indent_level = top_item.data;
-
-            if (top_indent_level > 0) {
-              top_indent_level--;
-
-              if (top_indent_level > 0) {
-                pending_dedents = top_indent_level;
-              }
-
-              while (indent_stack->top > 1) {
-                stack_pop(indent_stack);
-              }
-
+            if (indent_stack->top > 1) {
+              stack_pop(indent_stack);
               return create_token(TOKEN_DEDENT, current_line,
                                   current_horizontal_pos);
             }
@@ -182,15 +224,12 @@ Token get_next_token(EOLFlag eol_flag) {
           continue;
         }
 
-        if (character == '\t' &&
-            at_line_start) {
+        if (character == '\t' && at_line_start) {
           tab_flag = true;
           continue;
         }
 
-        if (eol_flag == EOL_REQUIRED &&
-            character != '\n' &&
-            character != '/') {
+        if (eol_flag == EOL_REQUIRED && character != '\n' && character != '/') {
           terminate(ERRROR_LEXICAL, "Expected end of line");
         }
 
@@ -200,17 +239,41 @@ Token get_next_token(EOLFlag eol_flag) {
             terminate(ERRROR_LEXICAL, "Unexpected end of line");
           }
           current_line++;
-          tab_flag = false;
           int comment_horizontal_pos = 0;
           comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
           current_indent_level = 0;
-          at_line_start = true;
+          reset_flags();
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
+
+        if (character == ')' && at_line_start) {
+          line_starts_with_closing_bracket = true;
+        }
+
         check_tab_flag();
         at_line_start = false;
+
+        if (!line_layout_processed && character != '/') {
+          process_line_indentation();
+          line_layout_processed = true;
+
+          if (pending_indents > 0 || pending_dedents > 0) {
+            unget_character(character);
+
+            if (pending_indents > 0) {
+              pending_indents--;
+              return create_token(TOKEN_INDENT, current_line,
+                                  current_horizontal_pos);
+            }
+
+            pending_dedents--;
+            return create_token(TOKEN_DEDENT, current_line,
+                                current_horizontal_pos);
+          }
+        }
+
         if (character == '+') {
           return create_token(TOKEN_PLUS, current_line, current_horizontal_pos);
         }
@@ -223,6 +286,10 @@ Token get_next_token(EOLFlag eol_flag) {
                               current_horizontal_pos);
         }
         if (character == '(') {
+          if (bracket_depth == 0) {
+            bracket_base_indent = current_indent_level;
+          }
+
           bracket_depth++;
           return create_token(TOKEN_LPAREN, current_line,
                               current_horizontal_pos);
@@ -272,65 +339,16 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (isalpha(character) || character == '_') {
-          if (bracket_depth == 0) {
-            if (previous_token_loaded && previous_token_type == TOKEN_EOL) {
-              StackItem top_item;
-              bool success = stack_peek(indent_stack, &top_item);
-
-              if (success) {
-                int64_t top_indent_level = top_item.data;
-
-                if (current_indent_level > top_indent_level) {
-                  int64_t difference = current_indent_level - top_indent_level;
-                  if (difference > 1) {
-                    terminate(ERRROR_LEXICAL, "Invalid indentation level");
-                  }
-                  unget_character(character);
-                  bool success = stack_push(indent_stack, create_stack_item(current_indent_level));
-                  if (!success) {
-                    terminate(INTERNAL_ERROR, "Failed to push indent level");
-                  }
-                  return create_token(TOKEN_INDENT, current_line,
-                                      current_horizontal_pos);
-                } else if (current_indent_level < top_indent_level) {
-                  StackItem top_item;
-                  unget_character(character);
-
-                  while (stack_peek(indent_stack, &top_item) &&
-                        top_item.data > current_indent_level) {
-                    stack_pop(indent_stack);
-                    pending_dedents++;
-                  }
-
-                  if (pending_dedents > 0) {
-                    pending_dedents--;
-                    return create_token(TOKEN_DEDENT, current_line,
-                                        current_horizontal_pos);
-                  }
-                }
-              }
-            }
-          } else {
-            StackItem top_item;
-            bool success = stack_peek(indent_stack, &top_item);
-
-            if (success) {
-              int64_t top_indent_level = top_item.data;
-
-              if (top_indent_level > current_indent_level) {
-                terminate(ERRROR_LEXICAL, "Invalid indentation level");
-              }
-            }
-          }
-
           if (string_new(&token_buffer, 16) != 0) {
             terminate(INTERNAL_ERROR,
                       "Failed to allocate memory for token buffer");
           }
+
           const char first_char[2] = {character, '\0'};
           if (string_append(&token_buffer, first_char) != 0) {
             terminate(INTERNAL_ERROR, "Failed to append to token buffer");
           }
+
           state = STATE_IDENTIFIER_OR_KEYWORD;
           continue;
         }
@@ -556,7 +574,7 @@ Token get_next_token(EOLFlag eol_flag) {
           comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
           current_indent_level = 0;
-          at_line_start = true;
+          reset_flags();
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }

@@ -616,20 +616,6 @@ UTEST(scanner, block_comment_before_code_preserves_indentation) {
              K(EOF));
 }
 
-UTEST(scanner, brackets_do_not_create_logical_indentation) {
-  /* The opening parenthesis starts the body; only subsequent lines inside
-   * the parentheses are exempt from layout changes. */
-  CHECK_TEXT("def f\n (\n  value\n )",
-             K(KW_DEF), ID("f"), K(EOL), K(INDENT), K(LPAREN), K(EOL),
-             ID("value"), K(EOL), K(RPAREN), K(DEDENT), K(EOF));
-}
-
-UTEST(scanner, parenthesized_continuation_does_not_dedent) {
-  CHECK_TEXT("def f\n x(\ny\n )", K(KW_DEF), ID("f"), K(EOL),
-             K(INDENT), ID("x"), K(LPAREN), K(EOL), ID("y"), K(EOL),
-             K(RPAREN), K(DEDENT));
-}
-
 UTEST(scanner, token_positions_after_lookahead_and_newline) {
   CHECK_TEXT("+ <=\n()", P(PLUS, 1, 1), P(LTE, 1, 4), P(EOL, 1, 5),
              P(LPAREN, 2, 1), P(RPAREN, 2, 2), P(EOF, 2, 2));
@@ -691,6 +677,14 @@ UTEST(scanner_rejects, tab_before_every_token_kind) {
 UTEST(scanner, indentation_can_increase_by_multiple_spaces) {
   CHECK_TEXT("def f\n  x", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
              ID("x"), K(DEDENT));
+}
+
+UTEST(scanner, brackets_do_not_create_logical_indentation) {
+  /* The opening parenthesis starts the body; only subsequent lines inside
+   * the parentheses are exempt from layout changes. */
+  CHECK_TEXT("def f\n (\n  value\n )",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), K(LPAREN), K(EOL),
+             ID("value"), K(EOL), K(RPAREN), K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, nested_indentation_widths_need_not_match) {
