@@ -8,7 +8,9 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <math.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,8 @@ typedef struct {
   } value;
   size_t line;
   size_t column;
+  bool override_eol_flag;
+  EOLFlag eol_flag;
 } ExpectedToken;
 
 #define K(name) {.type = TOKEN_##name}
@@ -38,6 +42,8 @@ typedef struct {
 #define ID(text) {.type = TOKEN_IDENTIFIER, .value.str_value = (text)}
 #define P(name, row, col) \
   {.type = TOKEN_##name, .line = (row), .column = (col)}
+#define F(name, flag) \
+  {.type = TOKEN_##name, .override_eol_flag = true, .eol_flag = (flag)}
 #define PI(number, row, col)                                       \
   {.type = TOKEN_LIT_INT, .value.int_value = (number), .line = (row), \
    .column = (col)}
@@ -63,13 +69,13 @@ static void release_token(Token token) {
 }
 
 static void check_tokens(int* utest_result, const ExpectedToken* expected,
-                         size_t count, EOLFlag eol_flag,
-                         const EOLFlag* flags, int check_eof) {
+                         size_t count, EOLFlag eol_flag) {
   for (size_t i = 0; i < count; ++i) {
-    Token actual = get_next_token(flags == NULL ? eol_flag : flags[i]);
+    Token actual = get_next_token(expected[i].override_eol_flag
+                                      ? expected[i].eol_flag : eol_flag);
     if (actual.type != expected[i].type) {
       fprintf(stderr, "Token %zu at %zu:%zu: expected type %d, got %d\n",
-              i, actual.line, actual.vertical_pos, (int)expected[i].type,
+              i, actual.line, actual.horizontal_pos, (int)expected[i].type,
               (int)actual.type);
       release_token(actual);
       ASSERT_EQ(expected[i].type, actual.type);
@@ -80,6 +86,7 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
         EXPECT_EQ(expected[i].value.int_value, actual.value.int_value);
         break;
       case TOKEN_LIT_DOUBLE:
+        EXPECT_TRUE(isfinite(actual.value.fp_value));
         EXPECT_NEAR(expected[i].value.fp_value, actual.value.fp_value, 1e-12);
         break;
       case TOKEN_IDENTIFIER:
@@ -97,7 +104,7 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
      * Zero in the expectation means that position is not checked. */
     if (expected[i].line != 0) {
       EXPECT_EQ(expected[i].line, actual.line);
-      EXPECT_EQ(expected[i].column, actual.vertical_pos);
+      EXPECT_EQ(expected[i].column, actual.horizontal_pos);
     }
     release_token(actual);
     if (*utest_result != UTEST_TEST_PASSED) {
@@ -105,18 +112,9 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
     }
   }
 
-  if (check_eof) {
-    Token end = get_next_token(EOL_OPTIONAL);
-    release_token(end);
-    ASSERT_EQ(TOKEN_EOF, end.type);
-  }
-}
-
-/* Sequence tests must reject at this call, not at some later line ending. */
-static void check_rejected_token(int* utest_result, EOLFlag eol_flag) {
-  Token token = get_next_token(eol_flag);
-  release_token(token);
-  EXPECT_EQ(TOKEN_ERROR, token.type);
+  Token end = get_next_token(EOL_OPTIONAL);
+  release_token(end);
+  ASSERT_EQ(TOKEN_EOF, end.type);
 }
 
 static void check_rejected_input(int* utest_result, EOLFlag eol_flag) {
@@ -135,21 +133,26 @@ static void check_rejected_input(int* utest_result, EOLFlag eol_flag) {
 
 static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
-                        int expect_rejection,
+                        int expected_exit_code,
                         void (*arm_failure)(size_t), size_t successful_calls,
-                        EOLFlag eol_flag, const EOLFlag* flags) {
+                        EOLFlag eol_flag, const char* expected_diagnostic) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
    * calls are made in the parent, so every child starts in the initial state. */
-  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, TIMEOUT_SECONDS = 2 };
+  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, CHECKS_PASSED = 252,
+         TIMEOUT_SECONDS = 2 };
+  FILE* diagnostic = tmpfile();
+  ASSERT_NE(NULL, diagnostic);
   ASSERT_EQ(0, fflush(NULL));
   pid_t child = fork();
   ASSERT_NE((pid_t)-1, child);
   if (child == 0) {
-    if (dup2(fileno(input), STDIN_FILENO) == -1) {
+    if (dup2(fileno(input), STDIN_FILENO) == -1 ||
+        dup2(fileno(diagnostic), STDOUT_FILENO) == -1) {
       _exit(SETUP_FAILED);
     }
     fclose(input);
+    fclose(diagnostic);
     clearerr(stdin);
     signal(SIGALRM, SIG_DFL);
     alarm(TIMEOUT_SECONDS);
@@ -158,19 +161,17 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
       arm_failure(successful_calls);
     }
     int child_result = UTEST_TEST_PASSED;
-    if (flags != NULL) {
-      check_tokens(&child_result, expected, count, eol_flag, flags,
-                   !expect_rejection);
-      if (expect_rejection && child_result == UTEST_TEST_PASSED) {
-        check_rejected_token(&child_result, flags[count]);
-      }
-    } else if (expect_rejection) {
+    if (expected_exit_code != 0) {
       check_rejected_input(&child_result, eol_flag);
     } else {
-      check_tokens(&child_result, expected, count, eol_flag, NULL, 1);
+      check_tokens(&child_result, expected, count, eol_flag);
     }
+    scanner_free_function_list();
+    scanner_free_function_list();
+    scanner_free_stack();
+    scanner_free_stack();
     fflush(NULL);
-    test_child_exit(child_result == UTEST_TEST_PASSED ? EXIT_SUCCESS
+    test_child_exit(child_result == UTEST_TEST_PASSED ? CHECKS_PASSED
                                                      : ASSERTION_FAILED);
   }
 
@@ -179,6 +180,13 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   do {
     waited = waitpid(child, &status, 0);
   } while (waited == -1 && errno == EINTR);
+  char output[4096] = {0};
+  rewind(diagnostic);
+  size_t bytes = fread(output, 1, sizeof(output) - 1, diagnostic);
+  int read_error = ferror(diagnostic);
+  fclose(diagnostic);
+  ASSERT_EQ(0, read_error);
+  ASSERT_LT(bytes, sizeof(output) - 1);
   ASSERT_EQ(child, waited);
   if (WIFSIGNALED(status)) {
     fprintf(stderr, "Scanner child terminated by signal %d%s\n",
@@ -186,21 +194,21 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   }
   ASSERT_TRUE(WIFEXITED(status));
   int code = WEXITSTATUS(status);
-  if (expect_rejection && code == EXIT_FAILURE) {
+  if (expected_exit_code != 0 && code == expected_exit_code) {
+    if (expected_diagnostic != NULL) {
+      EXPECT_STREQ(expected_diagnostic, output);
+    } else if (expected_exit_code == EXIT_FAILURE) {
+      EXPECT_EQ(0, strncmp("Lexical error: ", output,
+                           strlen("Lexical error: ")));
+    }
     return;
   }
-  if (code != EXIT_SUCCESS) {
-    fprintf(stderr, "Scanner child exit status: %d%s\n", code,
+  if (code != CHECKS_PASSED ||
+      (expected_exit_code != 0 && expected_diagnostic != NULL)) {
+    fprintf(stderr, "%sScanner child exit status: %d%s\n", output, code,
             code == ASSERTION_FAILED ? " (token assertion failed)" : "");
   }
-  EXPECT_EQ(EXIT_SUCCESS, code);
-}
-
-static void run_scanner(int* utest_result, FILE* input,
-                        const ExpectedToken* expected, size_t count,
-                        int expect_rejection) {
-  run_scanner_with_failure(utest_result, input, expected, count,
-                           expect_rejection, NULL, 0, EOL_OPTIONAL, NULL);
+  EXPECT_EQ(expected_exit_code != 0 ? expected_exit_code : CHECKS_PASSED, code);
 }
 
 static void check_text_with_flag(int* utest_result, const char* source,
@@ -212,7 +220,8 @@ static void check_text_with_flag(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
-                             expected == NULL, NULL, 0, eol_flag, NULL);
+                             expected == NULL ? EXIT_FAILURE : 0, NULL, 0,
+                             eol_flag, NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -221,18 +230,16 @@ static void check_text_with_flag(int* utest_result, const char* source,
   fclose(input);
 }
 
-/* flags has one entry per expected token, plus the rejected call if requested. */
-static void check_text_with_flags(int* utest_result, const char* source,
-                                  const EOLFlag* flags,
-                                  const ExpectedToken* expected, size_t count,
-                                  int expect_rejection) {
+static void check_text_with_exit_code(int* utest_result, const char* source,
+                                      const ExpectedToken* expected,
+                                      size_t count, int expected_exit_code) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
-                             expect_rejection, NULL, 0, EOL_OPTIONAL, flags);
+                             expected_exit_code, NULL, 0, EOL_OPTIONAL, NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -243,18 +250,25 @@ static void check_text_with_flags(int* utest_result, const char* source,
 
 static void check_scanner_failure(int* utest_result, const char* source,
                                    void (*arm_failure)(size_t),
-                                   size_t successful_calls) {
+                                   size_t successful_calls,
+                                   const char* expected_diagnostic) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, NULL, 0, 1,
-                             arm_failure, successful_calls, EOL_OPTIONAL, NULL);
+                             arm_failure, successful_calls, EOL_OPTIONAL,
+                             expected_diagnostic);
   } else {
     *utest_result = UTEST_TEST_FAILURE;
   }
   fclose(input);
+}
+
+static void check_text(int* utest_result, const char* source,
+                       const ExpectedToken* expected, size_t count) {
+  check_text_with_flag(utest_result, source, EOL_OPTIONAL, expected, count);
 }
 
 UTEST(scanner, eol_required_accepts_only_a_line_ending) {
@@ -334,92 +348,102 @@ UTEST(scanner, eol_forbidden_accepts_a_line_comment_ending_at_eof) {
   CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "// comment", P(EOF, 1, 10));
 }
 
-UTEST(scanner, eol_flags_can_change_between_tokens) {
-  const EOLFlag flags[] = {EOL_FORBIDDEN, EOL_REQUIRED, EOL_OPTIONAL,
-                           EOL_FORBIDDEN, EOL_REQUIRED};
-  const ExpectedToken expected[] = {PI(1, 1, 1), P(EOL, 1, 2),
-                                     P(EOL, 2, 1), PI(2, 3, 1),
-                                     P(EOL, 3, 2)};
-  check_text_with_flags(utest_result, "1\n\n2\n", flags, expected,
-                        COUNT(expected), 0);
+UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
+  check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
 }
 
-UTEST(scanner, eol_forbidden_checks_a_newline_left_by_token_lookahead) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
-  const ExpectedToken expected[] = {I(42)};
-  check_text_with_flags(utest_result, "42\n", flags, expected,
-                        COUNT(expected), 1);
+UTEST(scanner, eol_flag_can_change_between_calls) {
+  CHECK_TEXT("()\nnext", F(LPAREN, EOL_FORBIDDEN), F(RPAREN, EOL_FORBIDDEN),
+             F(EOL, EOL_REQUIRED), ID("next"));
 }
 
-UTEST(scanner, eol_required_accepts_a_trailing_comment_after_an_identifier) {
-  const EOLFlag flags[] = {EOL_FORBIDDEN, EOL_REQUIRED};
-  const ExpectedToken expected[] = {ID("result"), P(EOL, 1, 16)};
-  check_text_with_flags(utest_result, "result // value\n", flags, expected,
-                        COUNT(expected), 0);
+UTEST(scanner, eol_required_accepts_a_trailing_line_comment) {
+  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, " // comment\n", K(EOL));
 }
 
-UTEST(scanner, eol_forbidden_checks_a_resumed_block_comment) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
-  const ExpectedToken expected[] = {P(EOL, 1, 9)};
-  check_text_with_flags(utest_result, "/* first\nsecond\n*/", flags, expected,
-                        COUNT(expected), 1);
+UTEST(scanner, eol_required_accepts_a_trailing_block_comment) {
+  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, " /* comment */\n", K(EOL));
 }
 
-UTEST(scanner, eol_forbidden_checks_a_resumed_block_comment_after_star) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_FORBIDDEN};
-  const ExpectedToken expected[] = {P(EOL, 1, 9)};
-  check_text_with_flags(utest_result, "/* first\nsecond*\n*/", flags, expected,
-                        COUNT(expected), 1);
+UTEST(scanner_rejects, eol_forbidden_in_line_comment) {
+  check_text_with_flag(utest_result, "// comment\n", EOL_FORBIDDEN, NULL, 0);
 }
 
-UTEST(scanner, eol_required_accepts_a_resumed_block_comment) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED, EOL_REQUIRED,
-                           EOL_FORBIDDEN};
-  const ExpectedToken expected[] = {P(EOL, 1, 9), P(EOL, 2, 8),
-                                     P(EOL, 3, 9), PI(42, 4, 2)};
-  check_text_with_flags(utest_result, "/* first\nsecond*\nthird */\n42",
-                        flags, expected, COUNT(expected), 0);
+UTEST(scanner_rejects, eol_forbidden_in_block_comment) {
+  check_text_with_flag(utest_result, "/* comment\n */", EOL_FORBIDDEN, NULL, 0);
 }
 
-UTEST(scanner, eol_required_rejects_a_token_after_a_resumed_block_comment) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED};
-  const ExpectedToken expected[] = {P(EOL, 1, 9)};
-  check_text_with_flags(utest_result, "/* first\nsecond */42\n", flags,
-                        expected, COUNT(expected), 1);
+UTEST(scanner_rejects, eol_forbidden_after_star_in_block_comment) {
+  check_text_with_flag(utest_result, "/* comment*\n */", EOL_FORBIDDEN, NULL, 0);
 }
 
 /* Also inject failures of the string dependency at append sites that cannot
  * currently allocate (such as the first character in a fresh buffer). This
  * verifies scanner error handling independently of string capacity choices. */
-#define SCANNER_FAILURE_TEST(name, source, failure, successful_calls) \
+#define SCANNER_FAILURE_TEST(name, source, failure, successful_calls, message) \
   UTEST(scanner_failures, name) {                                    \
-    check_scanner_failure(utest_result, source, failure, successful_calls); \
+    check_scanner_failure(utest_result, source, failure, successful_calls, \
+                         "Unknown error: " message "\n"); \
   }
 
-SCANNER_FAILURE_TEST(integer_buffer_allocation, "1", test_fail_malloc_after, 0)
-SCANNER_FAILURE_TEST(identifier_buffer_allocation, "a", test_fail_malloc_after, 0)
-SCANNER_FAILURE_TEST(string_buffer_allocation, "\"\"", test_fail_malloc_after, 0)
-SCANNER_FAILURE_TEST(first_integer_character, "1", test_fail_append_after, 0)
-SCANNER_FAILURE_TEST(first_identifier_character, "a", test_fail_append_after, 0)
-SCANNER_FAILURE_TEST(identifier_continuation, "ab", test_fail_append_after, 1)
-SCANNER_FAILURE_TEST(decimal_point, "1.0", test_fail_append_after, 1)
-SCANNER_FAILURE_TEST(integer_continuation, "12", test_fail_append_after, 1)
-SCANNER_FAILURE_TEST(fractional_digit, "1.0", test_fail_append_after, 2)
-SCANNER_FAILURE_TEST(string_character, "\"a\"", test_fail_append_after, 0)
-SCANNER_FAILURE_TEST(escaped_character, "\"\\n\"", test_fail_append_after, 0)
-SCANNER_FAILURE_TEST(identifier_growth, "abcdefghijklmnop", test_fail_realloc_after, 0)
-SCANNER_FAILURE_TEST(integer_growth, "1234567890123456", test_fail_realloc_after, 0)
-SCANNER_FAILURE_TEST(fraction_growth, "1.23456789012345", test_fail_realloc_after, 0)
-SCANNER_FAILURE_TEST(string_growth, "\"abcdefghijklmnop\"", test_fail_realloc_after, 0)
+/* Stack, item array and initial zero-level item precede token allocations.
+ * Exact diagnostics above ensure that a shifted index cannot pass silently. */
+enum { SCANNER_INITIAL_ALLOCS = 3 };
+SCANNER_FAILURE_TEST(indent_stack_allocation, "", test_fail_malloc_after, 0,
+                     "Failed to initialize indent stack")
+SCANNER_FAILURE_TEST(indent_stack_array_allocation, "", test_fail_malloc_after, 1,
+                     "Failed to initialize indent stack")
+SCANNER_FAILURE_TEST(initial_indent_item_allocation, "", test_fail_malloc_after, 2,
+                     "Failed to push initial indent level")
+SCANNER_FAILURE_TEST(integer_buffer_allocation, "1", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS, "Failed to allocate memory for token buffer")
+SCANNER_FAILURE_TEST(identifier_buffer_allocation, "a", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS, "Failed to allocate memory for token buffer")
+SCANNER_FAILURE_TEST(string_buffer_allocation, "\"\"", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS, "Failed to allocate memory for token buffer")
+SCANNER_FAILURE_TEST(first_integer_character, "1", test_fail_append_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(first_identifier_character, "a", test_fail_append_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(identifier_continuation, "ab", test_fail_append_after, 1,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(decimal_point, "1.0", test_fail_append_after, 1,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(integer_continuation, "12", test_fail_append_after, 1,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(fractional_digit, "1.0", test_fail_append_after, 2,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(string_character, "\"a\"", test_fail_append_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(escaped_character, "\"\\n\"", test_fail_append_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(identifier_growth, "abcdefghijklmnop", test_fail_realloc_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(integer_growth, "1234567890123456", test_fail_realloc_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(fraction_growth, "1.23456789012345", test_fail_realloc_after, 0,
+                     "Failed to append to token buffer")
+SCANNER_FAILURE_TEST(string_growth, "\"abcdefghijklmnop\"", test_fail_realloc_after, 0,
+                     "Failed to append to token buffer")
 
-/* The buffers for "def" and "f" allocate first; the next allocations create
- * the function list, its array, and its owned copy of the name. */
-SCANNER_FAILURE_TEST(function_list_allocation, "def f", test_fail_malloc_after, 2)
-SCANNER_FAILURE_TEST(function_list_array_allocation, "def f", test_fail_malloc_after, 3)
-SCANNER_FAILURE_TEST(function_name_allocation, "def f", test_fail_malloc_after, 4)
+/* Token buffers for "def" and "f" follow the three stack allocations. */
+SCANNER_FAILURE_TEST(function_list_allocation, "def f", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS + 2, "Failed to initialize function list")
+SCANNER_FAILURE_TEST(function_list_array_allocation, "def f", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS + 3, "Failed to initialize function list")
+SCANNER_FAILURE_TEST(function_name_allocation, "def f", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS + 4, "Failed to add function name to list")
 /* Short identifiers fit their token buffers, so the first realloc grows the list. */
 SCANNER_FAILURE_TEST(function_list_growth, "def a def b def c def d def e def f",
-                     test_fail_realloc_after, 0)
+                     test_fail_realloc_after, 0, "Failed to add function name to list")
+/* Three initial allocations and the token buffer for the first line. */
+SCANNER_FAILURE_TEST(indent_item_allocation, "x\n y", test_fail_malloc_after,
+                     SCANNER_INITIAL_ALLOCS + 1, "Failed to push indent level")
+SCANNER_FAILURE_TEST(indent_stack_inspection, "\n1", test_fail_stack_peek_after,
+                     0, "Failed to inspect indentation stack")
+SCANNER_FAILURE_TEST(indent_stack_growth,
+                     "x\n x\n  x\n   x\n    x\n     x\n      x\n       x\n        x\n         x\n          x",
+                     test_fail_realloc_after, 0, "Failed to push indent level")
 
 UTEST(scanner, empty_input_and_repeated_eof) {
   CHECK_TEXT("", K(EOF), K(EOF));
@@ -427,6 +451,11 @@ UTEST(scanner, empty_input_and_repeated_eof) {
 
 UTEST(scanner, spaces_and_blank_lines) {
   CHECK_TEXT("  \n\n   ", P(EOL, 1, 3), P(EOL, 2, 1), P(EOF, 3, 3));
+}
+
+UTEST(scanner, tab_only_lines_are_valid_whitespace) {
+  CHECK_TEXT("\t\t\n  \t \n1\n\t\n2", P(EOL, 1, 3), P(EOL, 2, 5),
+             I(1), P(EOL, 3, 2), P(EOL, 4, 2), I(2));
 }
 
 UTEST(scanner, operators_and_punctuation) {
@@ -460,6 +489,14 @@ UTEST(scanner, double_values) {
 UTEST(scanner, long_numeric_literals_preserve_values) {
   CHECK_TEXT("123456789012345678 123456789012345.25",
              I(INT64_C(123456789012345678)), D(123456789012345.25));
+}
+
+UTEST(scanner, leading_zeroes_do_not_make_an_integer_out_of_range) {
+  CHECK_TEXT("00000000000000000000000000000000000000000042", I(42));
+}
+
+UTEST(scanner, integer_part_of_double_may_exceed_integer_range) {
+  CHECK_TEXT("1000000000000000000000000000000.0", D(1e30));
 }
 
 UTEST(scanner, boolean_keyword) {
@@ -537,7 +574,8 @@ UTEST(scanner, prolog) {
 UTEST(scanner, main_function_and_unit_literal) {
   CHECK_TEXT("@main def run(): Unit =\n  ()\n", K(AT_MAIN), K(KW_DEF),
              ID("run"), K(LPAREN), K(RPAREN), K(COLON), K(KW_UNIT),
-             K(ASSIGN), K(EOL), K(LPAREN), K(RPAREN), K(EOL));
+             K(ASSIGN), K(EOL), K(INDENT), K(LPAREN), K(RPAREN), K(EOL),
+             K(DEDENT));
 }
 
 UTEST(scanner, empty_and_ascii_strings) {
@@ -577,30 +615,243 @@ UTEST(scanner, comment_only_line) {
   CHECK_TEXT("// comment\n", P(EOL, 1, 11));
 }
 
+UTEST(scanner, line_comments_ignore_block_delimiters) {
+  CHECK_TEXT("1// /* unclosed /* */\n2// */ /*", I(1), K(EOL), I(2));
+}
+
 UTEST(scanner, block_comments_preserve_token_boundaries) {
   CHECK_TEXT("1/* ignore / + 99 */+/* ** */2/**/", I(1), K(PLUS), I(2));
 }
 
-UTEST(scanner, multiline_block_comment_resumes_after_eol) {
-  CHECK_TEXT("1/* first\nsecond*\nthird */+2", I(1), P(EOL, 1, 10),
-             P(EOL, 2, 8), P(PLUS, 3, 9), I(2));
+/* Required behavior: nested comments, one logical EOL per multiline comment,
+ * and EOL suppression inside parentheses. These are regression targets even
+ * while scanner.c still implements the older behavior. */
+UTEST(scanner, inline_block_comment_separates_identifiers) {
+  CHECK_TEXT("left/**/right", ID("left"), ID("right"));
+}
+
+UTEST(scanner, nested_block_comment_keeps_outer_text_hidden) {
+  CHECK_TEXT("1/* outer /* inner */ still outer */+2", I(1), K(PLUS), I(2));
+}
+
+UTEST(scanner, block_comments_support_three_levels) {
+  CHECK_TEXT("a/* outer /* middle /* inner */ middle */ outer */b",
+             ID("a"), ID("b"));
+}
+
+UTEST(scanner, sibling_nested_comments_keep_outer_comment_open) {
+  CHECK_TEXT("a/* /* first */ between /* second */ end */b",
+             ID("a"), ID("b"));
+}
+
+UTEST(scanner, adjacent_nested_delimiters) {
+  CHECK_TEXT("a/*/**/*/b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, consecutive_stars_do_not_hide_comment_end) {
+  CHECK_TEXT("a/* outer /* inner ***/ outer ***/b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, line_comment_marker_inside_block_is_ordinary_text) {
+  CHECK_TEXT("a/* // does not hide */b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, quotes_inside_block_do_not_hide_nested_delimiters) {
+  CHECK_TEXT("a/* \" /* inner */ \" outer */b", ID("a"), ID("b"));
+}
+
+UTEST(scanner, multiline_block_comment_emits_one_eol_and_preserves_position) {
+  CHECK_TEXT("1/* first\nsecond*\nthird */  \n  2", I(1), K(EOL),
+             PI(2, 4, 3));
+}
+
+UTEST(scanner, multiline_block_comment_at_eof_emits_one_eol) {
+  CHECK_TEXT("1/* first\nsecond\nthird */", I(1), K(EOL), K(EOF), K(EOF));
+}
+
+UTEST(scanner, comment_only_multiline_input_emits_one_eol) {
+  CHECK_TEXT("/* first\nsecond\nthird */", K(EOL));
+}
+
+UTEST(scanner, newline_after_multiline_comment_does_not_duplicate_eol) {
+  CHECK_TEXT("1/* first\nlast */\n2", I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, blank_line_after_multiline_comment_keeps_its_eol) {
+  CHECK_TEXT("1/* first\nlast */\n\n2", I(1), K(EOL), K(EOL), PI(2, 4, 1));
+}
+
+UTEST(scanner, nested_multiline_comment_emits_one_eol) {
+  CHECK_TEXT("1/* outer /* inner\n*/ outer\n*/\n2",
+             I(1), K(EOL), PI(2, 4, 1));
+}
+
+UTEST(scanner, line_comment_may_follow_multiline_comment) {
+  CHECK_TEXT("1/* first\nlast */ // ignored /*\n2",
+             I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, line_comment_at_eof_keeps_pending_multiline_eol) {
+  CHECK_TEXT("1/* first\nlast */ // no final newline",
+             I(1), P(EOL, 2, 27), P(EOF, 2, 27), P(EOF, 2, 27));
+}
+
+UTEST(scanner, inline_block_comment_may_follow_multiline_comment) {
+  CHECK_TEXT("1/* first\nlast */ /**/\n2", I(1), K(EOL), PI(2, 3, 1));
+}
+
+UTEST(scanner, newline_between_parameters_is_ignored) {
+  CHECK_TEXT("(param,\n param1)", K(LPAREN), ID("param"), K(COMMA),
+             ID("param1"), K(RPAREN));
+}
+
+UTEST(scanner, newlines_around_parenthesized_value_preserve_positions) {
+  CHECK_TEXT("(\n  1\n)\n2", P(LPAREN, 1, 1), PI(1, 2, 3),
+             P(RPAREN, 3, 1), P(EOL, 3, 2), PI(2, 4, 1));
+}
+
+UTEST(scanner, nested_parentheses_keep_newlines_suppressed) {
+  CHECK_TEXT("(1,\n (2,\n 3),\n 4)\n5",
+             K(LPAREN), I(1), K(COMMA), K(LPAREN), I(2), K(COMMA), I(3),
+             K(RPAREN), K(COMMA), I(4), K(RPAREN), K(EOL), I(5));
+}
+
+UTEST(scanner, blank_lines_inside_parentheses_are_ignored) {
+  CHECK_TEXT("(1,\n\n 2)\n\n3", K(LPAREN), I(1), K(COMMA), I(2),
+             K(RPAREN), K(EOL), K(EOL), I(3));
+}
+
+UTEST(scanner, line_comment_newline_inside_parentheses_is_ignored) {
+  CHECK_TEXT("(1,// ignored ) /*\n 2)\n3", K(LPAREN), I(1), K(COMMA),
+             I(2), K(RPAREN), K(EOL), I(3));
+}
+
+UTEST(scanner, multiline_comment_inside_parentheses_does_not_emit_eol) {
+  CHECK_TEXT("(1,/* first\nsecond\nlast */\n 2)\n3",
+             K(LPAREN), I(1), K(COMMA), I(2), K(RPAREN), K(EOL),
+             PI(3, 5, 1));
+}
+
+UTEST(scanner, nested_comment_inside_parentheses_does_not_emit_eol) {
+  CHECK_TEXT("(1,/* outer /* inner\n*/ outer */\n 2)\n3",
+             K(LPAREN), I(1), K(COMMA), I(2), K(RPAREN), K(EOL), I(3));
+}
+
+/* These check lexical output only. An unclosed parenthesis at EOF is left
+ * for the parser, while the scanner must still suppress the pending EOL. */
+UTEST(scanner, line_comment_at_eof_inside_parentheses_has_no_eol) {
+  CHECK_TEXT("(1,// no final newline", K(LPAREN), I(1), K(COMMA),
+             K(EOF), K(EOF));
+}
+
+UTEST(scanner, multiline_comment_then_line_comment_at_eof_inside_parentheses) {
+  CHECK_TEXT("(1,/* first\nlast */ // no final newline",
+             K(LPAREN), I(1), K(COMMA), P(EOF, 2, 27), P(EOF, 2, 27));
+}
+
+UTEST(scanner, multiline_comment_at_eof_inside_parentheses_has_no_eol) {
+  CHECK_TEXT("(1,/* first\nlast */", K(LPAREN), I(1), K(COMMA),
+             P(EOF, 2, 7), P(EOF, 2, 7));
+}
+
+UTEST(scanner, parentheses_in_strings_and_comments_do_not_change_depth) {
+  CHECK_TEXT("\"(\"/* ( */\n(\")\",/* ) */\n1)\n2",
+             S("("), K(EOL), K(LPAREN), S(")"), K(COMMA), I(1),
+             K(RPAREN), K(EOL), I(2));
 }
 
 UTEST(scanner, slash_at_eof_is_division) {
   CHECK_TEXT("/", P(DIVIDE, 1, 1));
 }
 
-UTEST(scanner, indentation_is_available_through_token_columns) {
-  /* Test the existing EOL/column interface, without imposing an INDENT/DEDENT
-   * protocol on the scanner. Grammar/block validation belongs to the parser. */
-  CHECK_TEXT("  1\n    2\n  3\n4", PI(1, 1, 3), P(EOL, 1, 4),
-             PI(2, 2, 5), P(EOL, 2, 6), PI(3, 3, 3),
-             P(EOL, 3, 4), PI(4, 4, 1));
+UTEST(scanner, indentation_before_literals_preserves_positions) {
+  CHECK_TEXT("def f\n  1\n    2\n  3\n4", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), PI(1, 2, 3), P(EOL, 2, 4), K(INDENT),
+             PI(2, 3, 5), P(EOL, 3, 6), K(DEDENT), PI(3, 4, 3),
+             P(EOL, 4, 4), K(DEDENT), PI(4, 5, 1));
+}
+
+UTEST(scanner, indentation_before_string_literal) {
+  CHECK_TEXT("def f\n \"value\"", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), S("value"), K(DEDENT));
+}
+
+UTEST(scanner, dedent_precedes_parenthesized_expression) {
+  CHECK_TEXT("def f\n x\n()\ny", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), ID("x"), K(EOL), K(DEDENT), K(LPAREN),
+             K(RPAREN), K(EOL), ID("y"));
+}
+
+UTEST(scanner, indentation_before_unary_expression) {
+  CHECK_TEXT("def f\n -1", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), K(MINUS), I(1), K(DEDENT));
+}
+
+UTEST(scanner, indentation_tokens_follow_one_space_levels) {
+  CHECK_TEXT("def f\n x\n if y then\n  z\nq",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL),
+             K(KW_IF), ID("y"), K(KW_THEN), K(EOL), K(INDENT), ID("z"),
+             K(EOL), K(DEDENT), K(DEDENT), ID("q"));
+}
+
+UTEST(scanner, comment_only_lines_do_not_change_indentation) {
+  CHECK_TEXT("def f\n x\n// comment\n// another comment\n y",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), K(EOL),
+             K(EOL), ID("y"), K(DEDENT));
+}
+
+UTEST(scanner, eof_emits_one_dedent_per_open_level) {
+  CHECK_TEXT("def f\n x\n  y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
+             ID("x"), K(EOL), K(INDENT), ID("y"), K(DEDENT), K(DEDENT),
+             K(EOF));
+}
+
+UTEST(scanner, same_indent_does_not_emit_layout_tokens) {
+  CHECK_TEXT("def f\n x\n y\n z", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
+             ID("x"), K(EOL), ID("y"), K(EOL), ID("z"), K(DEDENT), K(EOF));
+}
+
+UTEST(scanner, dedent_closes_only_the_open_nested_levels) {
+  CHECK_TEXT("def f\n a\n if b then\n  c\n d\ne",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("a"), K(EOL),
+             K(KW_IF), ID("b"), K(KW_THEN), K(EOL), K(INDENT), ID("c"),
+             K(EOL), K(DEDENT), ID("d"), K(EOL), K(DEDENT), ID("e"));
+}
+
+UTEST(scanner, blank_and_comment_lines_are_layout_neutral) {
+  CHECK_TEXT("def f\n x\n   \n  // comment\n y\n\n z",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL),
+             K(EOL), K(EOL), ID("y"), K(EOL), K(EOL), ID("z"), K(DEDENT),
+             K(EOF));
+}
+
+UTEST(scanner, inline_comments_do_not_change_following_indentation) {
+  CHECK_TEXT("def f\n x // comment\n y",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), ID("y"),
+             K(DEDENT), K(EOF));
+}
+
+UTEST(scanner, line_comment_at_eof_flushes_dedents) {
+  CHECK_TEXT("def f\n x // comment",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(DEDENT),
+             K(EOF));
+}
+
+UTEST(scanner, block_comment_only_lines_are_layout_neutral) {
+  CHECK_TEXT("def f\n x\n  /* comment */\n y",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), K(EOL),
+             ID("y"), K(DEDENT), K(EOF));
+}
+
+UTEST(scanner, block_comment_before_code_preserves_indentation) {
+  CHECK_TEXT("def f\n /* comment */ x",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(DEDENT),
+             K(EOF));
 }
 
 UTEST(scanner, token_positions_after_lookahead_and_newline) {
-  CHECK_TEXT("+ <=\n  ()", P(PLUS, 1, 1), P(LTE, 1, 4), P(EOL, 1, 5),
-             P(LPAREN, 2, 3), P(RPAREN, 2, 4), P(EOF, 2, 4));
+  CHECK_TEXT("+ <=\n()", P(PLUS, 1, 1), P(LTE, 1, 4), P(EOL, 1, 5),
+             P(LPAREN, 2, 1), P(RPAREN, 2, 2), P(EOF, 2, 2));
 }
 
 #define REJECT_TEST(name, source)              \
@@ -611,6 +862,8 @@ UTEST(scanner, token_positions_after_lookahead_and_newline) {
 REJECT_TEST(tab_at_start_of_line, "\t1\n")
 REJECT_TEST(tab_after_indentation_spaces, "  \t1\n")
 REJECT_TEST(tab_on_later_line, "1\n  \t2\n")
+REJECT_TEST(tab_before_comment, "\t// comment\n")
+REJECT_TEST(tab_before_block_comment, "\t/* comment */\n")
 REJECT_TEST(missing_fractional_digits_at_eof, "42.")
 REJECT_TEST(missing_fractional_digits_before_newline, "42.\n")
 REJECT_TEST(missing_fractional_digits_before_operator, "42.+1")
@@ -628,6 +881,19 @@ REJECT_TEST(non_ascii_outside_string, "\xc5\xbe")
 REJECT_TEST(unterminated_block_comment, "/* comment")
 REJECT_TEST(unterminated_block_comment_after_star, "/* comment*")
 REJECT_TEST(unterminated_multiline_block_comment, "/* first\nsecond")
+REJECT_TEST(unterminated_outer_comment_after_inner_closes, "/* outer /* inner */")
+REJECT_TEST(unterminated_inner_block_comment, "/* outer /* inner")
+REJECT_TEST(unterminated_outer_comment_after_two_inner_closures,
+            "/* outer /* middle /* inner */ middle */")
+REJECT_TEST(unterminated_nested_comment_after_newline,
+            "/* outer\n/* inner */")
+REJECT_TEST(unterminated_nested_comment_in_parentheses,
+            "(1, /* outer /* inner */")
+REJECT_TEST(opening_delimiter_cannot_also_close_comment, "/*/")
+REJECT_TEST(nested_opening_delimiter_cannot_also_close_comment, "/*/*/")
+REJECT_TEST(integer_literal_overflow, "99999999999999999999999999999999999999")
+REJECT_TEST(negative_integer_literal_overflow,
+            "-99999999999999999999999999999999999999")
 REJECT_TEST(unknown_character, "$")
 REJECT_TEST(lone_exclamation_mark, "!")
 REJECT_TEST(unknown_annotation, "@other")
@@ -636,39 +902,120 @@ REJECT_TEST(incomplete_main_annotation_m, "@m")
 REJECT_TEST(incomplete_main_annotation_ma, "@ma")
 REJECT_TEST(incomplete_main_annotation_mai, "@mai")
 
+UTEST(scanner_rejects, tab_before_every_token_kind) {
+  const char* token_starts[] = {
+      "+", "-", "*", "/", "=", "1", "identifier", "\"string\"",
+      "<", ">", "(", ")", ":", ",", ";", ".", "@main",
+  };
+
+  for (size_t i = 0; i < COUNT(token_starts); ++i) {
+    char source[32];
+    int length = snprintf(source, sizeof(source), "\t%s\n", token_starts[i]);
+    ASSERT_GT(length, 0);
+    ASSERT_LT((size_t)length, sizeof(source));
+    check_text_with_flag(utest_result, source, EOL_OPTIONAL, NULL, 0);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
+UTEST(scanner, indentation_can_increase_by_multiple_spaces) {
+  CHECK_TEXT("def f\n  x", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
+             ID("x"), K(DEDENT));
+}
+
+UTEST(scanner, brackets_do_not_create_logical_indentation) {
+  /* The opening parenthesis starts the body; only subsequent lines inside
+   * the parentheses are exempt from layout changes. */
+  CHECK_TEXT("def f\n (\n  value\n )",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), K(LPAREN), K(EOL),
+             ID("value"), K(EOL), K(RPAREN), K(DEDENT), K(EOF));
+}
+
+REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
+REJECT_TEST(brackets_invalid_closing_bracket_indentation, "def f\n (\n  value\n  )\n x")
+
+UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
+  const char* sources[] = {
+      "x\n    y\n  z",          /* Between the base and the first block. */
+      "x\n  y\n      z\n    w", /* Between two open nested blocks. */
+  };
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    check_scanner_failure(utest_result, sources[i], NULL, 0,
+                          "Lexical error: Invalid indentation level\n");
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
+UTEST(scanner, nested_indentation_widths_need_not_match) {
+  CHECK_TEXT("def f\n x\n   y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
+             ID("x"), K(EOL), K(INDENT), ID("y"), K(DEDENT), K(DEDENT));
+}
+
+UTEST(scanner, eof_dedent_count_depends_on_blocks_instead_of_spaces) {
+  CHECK_TEXT("def f\n   x\n       y", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), ID("x"), K(EOL), K(INDENT), ID("y"),
+             K(DEDENT), K(DEDENT), K(EOF));
+}
+
+UTEST(scanner_rejects, double_literal_overflow) {
+  char source[403];
+  memset(source, '9', 400);
+  memcpy(source + 400, ".0", 3);
+  check_text(utest_result, source, NULL, 0);
+}
+
+/* The trailing-token restriction is syntactic, so these expect code 2,
+ * rather than accepting a lexical error as a successful rejection. */
+#define REJECT_SYNTAX_TEST(name, source)                         \
+  UTEST(scanner_rejects_syntax, name) {                          \
+    check_text_with_exit_code(utest_result, source, NULL, 0, 2); \
+  }
+
+REJECT_SYNTAX_TEST(identifier_after_multiline_comment, "1/* first\nlast */next")
+REJECT_SYNTAX_TEST(operator_after_multiline_comment, "1/* first\nlast */+2")
+REJECT_SYNTAX_TEST(division_after_multiline_comment, "1/* first\nlast */ / 2")
+REJECT_SYNTAX_TEST(division_at_eof_after_multiline_comment, "1/* first\nlast */ /")
+REJECT_SYNTAX_TEST(token_after_nested_multiline_comment,
+                   "1/* outer /* inner\n*/ outer */ 2")
+REJECT_SYNTAX_TEST(token_after_multiline_comment_in_parentheses,
+                   "(1,/* first\nlast */ 2)")
+
 UTEST(scanner, factorial_scala_complete_token_stream) {
-  /* Read the real fixture, rather than a simplified copy. All EOLs, including
-   * comment-only and blank lines, are intentional. This checks lexical output;
-   * placement of the prolog and function semantics are the parser's concern. */
+  /* Keep the real two-space fixture. Blank and comment-only lines emit EOL
+   * but do not close blocks; each actual block emits one INDENT/DEDENT pair. */
   const ExpectedToken expected[] = {
       K(EOL), K(KW_IMPORT), ID("ifj26"), K(DOT), K(MULTIPLY), K(EOL), K(EOL),
       K(KW_DEF), ID("factorialIterative"), K(LPAREN), ID("n"), K(COLON),
       K(KW_INT), K(RPAREN), K(COLON), K(KW_INT), K(ASSIGN), K(EOL),
-      K(KW_VAR), ID("result"), K(ASSIGN), I(1), K(EOL),
+      K(INDENT), K(KW_VAR), ID("result"), K(ASSIGN), I(1), K(EOL),
       K(KW_VAR), ID("i"), K(COLON), K(KW_INT), K(ASSIGN), I(2), K(EOL),
       K(KW_WHILE), ID("i"), K(LTE), ID("n"), K(KW_DO), K(EOL),
-      ID("result"), K(ASSIGN), ID("result"), K(MULTIPLY), ID("i"), K(EOL),
+      K(INDENT), ID("result"), K(ASSIGN), ID("result"), K(MULTIPLY), ID("i"), K(EOL),
       ID("i"), K(ASSIGN), ID("i"), K(PLUS), I(1), K(EOL),
-      ID("result"), K(EOL), K(EOL),
-      K(KW_DEF), ID("factorialRecursive"), K(LPAREN), ID("n"), K(COLON),
+      K(DEDENT), ID("result"), K(EOL), K(EOL),
+      K(DEDENT), K(KW_DEF), ID("factorialRecursive"), K(LPAREN), ID("n"), K(COLON),
       K(KW_INT), K(RPAREN), K(COLON), K(KW_INT), K(ASSIGN), K(EOL),
-      K(KW_IF), ID("n"), K(LTE), I(1), K(KW_THEN), K(EOL),
-      K(KW_RETURN), I(1), K(EOL), K(KW_ELSE), K(EOL),
-      K(KW_VAL), ID("previous"), K(ASSIGN), ID("n"), K(MINUS), I(1), K(EOL),
+      K(INDENT), K(KW_IF), ID("n"), K(LTE), I(1), K(KW_THEN), K(EOL),
+      K(INDENT), K(KW_RETURN), I(1), K(EOL), K(DEDENT), K(KW_ELSE), K(EOL),
+      K(INDENT), K(KW_VAL), ID("previous"), K(ASSIGN), ID("n"), K(MINUS), I(1), K(EOL),
       K(KW_VAL), ID("smaller"), K(ASSIGN), ID("factorialRecursive"),
       K(LPAREN), ID("previous"), K(RPAREN), K(EOL),
       K(KW_RETURN), ID("n"), K(MULTIPLY), ID("smaller"), K(EOL), K(EOL),
-      K(AT_MAIN), K(KW_DEF), ID("factorialExample"), K(LPAREN), K(RPAREN),
-      K(COLON), K(KW_UNIT), K(ASSIGN), K(EOL),
-      K(KW_VAL), ID("n"), K(ASSIGN), ID("readInt"), K(LPAREN), K(RPAREN), K(EOL),
-      K(EOL), K(EOL), K(EOL),
+      K(DEDENT), K(DEDENT), K(AT_MAIN), K(KW_DEF), ID("factorialExample"),
+      K(LPAREN), K(RPAREN), K(COLON), K(KW_UNIT), K(ASSIGN), K(EOL),
+      K(INDENT), K(KW_VAL), ID("n"), K(ASSIGN), ID("readInt"), K(LPAREN),
+      K(RPAREN), K(EOL), K(EOL), K(EOL), K(EOL),
       K(KW_IF), ID("n"), K(LT), I(0), K(KW_THEN), K(EOL),
-      ID("print"), K(LPAREN), S("Use an integer from 0 to 12.\n"), K(RPAREN), K(EOL),
-      K(KW_ELSE), K(EOL),
-      K(KW_IF), ID("n"), K(GT), I(12), K(KW_THEN), K(EOL),
-      ID("print"), K(LPAREN), S("Use an integer from 0 to 12.\n"), K(RPAREN), K(EOL),
-      K(KW_ELSE), K(EOL),
-      K(KW_VAL), ID("iterative"), K(ASSIGN), ID("factorialIterative"),
+      K(INDENT), ID("print"), K(LPAREN), S("Use an integer from 0 to 12.\n"),
+      K(RPAREN), K(EOL), K(DEDENT), K(KW_ELSE), K(EOL),
+      K(INDENT), K(KW_IF), ID("n"), K(GT), I(12), K(KW_THEN), K(EOL),
+      K(INDENT), ID("print"), K(LPAREN), S("Use an integer from 0 to 12.\n"),
+      K(RPAREN), K(EOL), K(DEDENT), K(KW_ELSE), K(EOL),
+      K(INDENT), K(KW_VAL), ID("iterative"), K(ASSIGN), ID("factorialIterative"),
       K(LPAREN), ID("n"), K(RPAREN), K(EOL),
       K(KW_VAL), ID("recursive"), K(ASSIGN), ID("factorialRecursive"),
       K(LPAREN), ID("n"), K(RPAREN), K(EOL),
@@ -676,10 +1023,12 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
       ID("print"), K(LPAREN), ID("iterative"), K(RPAREN), K(EOL),
       ID("print"), K(LPAREN), S("\nrecursive: "), K(RPAREN), K(EOL),
       ID("print"), K(LPAREN), ID("recursive"), K(RPAREN), K(EOL),
-      ID("print"), K(LPAREN), S("\n"), K(RPAREN), K(EOL), K(EOF)};
+      ID("print"), K(LPAREN), S("\n"), K(RPAREN), K(EOL),
+      K(DEDENT), K(DEDENT), K(DEDENT), K(EOF)};
 
   FILE* input = fopen("factorial.scala", "r");
   ASSERT_NE(NULL, input);
-  run_scanner(utest_result, input, expected, COUNT(expected), 0);
+  run_scanner_with_failure(utest_result, input, expected, COUNT(expected),
+                           0, NULL, 0, EOL_OPTIONAL, NULL);
   fclose(input);
 }

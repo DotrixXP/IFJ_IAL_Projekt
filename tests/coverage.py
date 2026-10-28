@@ -56,7 +56,7 @@ def main():
     subprocess.run([
         *compiler, "--coverage", *map(str, objects), "-lm",
         "-Wl,--wrap=malloc", "-Wl,--wrap=realloc", "-Wl,--wrap=free",
-        "-Wl,--wrap=string_append", "-o", str(runner),
+        "-Wl,--wrap=string_append", "-Wl,--wrap=stack_peek", "-o", str(runner),
     ], check=True, cwd=root)
     result = subprocess.run([str(runner)], cwd=root, capture_output=True,
                             text=True, timeout=120)
@@ -64,8 +64,8 @@ def main():
     log.write_text(result.stdout + result.stderr)
     if result.returncode:
         print(result.stdout + result.stderr)
-        return result.returncode
-    print("\n".join(result.stdout.splitlines()[-2:]))
+    else:
+        print("\n".join(result.stdout.splitlines()[-2:]))
 
     print("\nSource                 Lines          Branch outcomes")
     total_hit = total_lines = 0
@@ -103,7 +103,9 @@ def main():
     print(f"Total line coverage: {total_hit}/{total_lines} "
           f"({100 * total_hit / total_lines:.2f}%)")
     print(f"Reports: {reports.relative_to(root)}")
-    return 0 if total_hit == total_lines else 1
+    # Failing regression tests still produce useful coverage reports. Never
+    # turn a failing suite into success, even if every source line was hit.
+    return result.returncode or (0 if total_hit == total_lines else 1)
 
 
 if __name__ == "__main__":

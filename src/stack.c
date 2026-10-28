@@ -8,15 +8,10 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 #define STACK_INITIAL_SIZE 10
-
-struct Stack {
-    size_t size; // Size of the stack
-    size_t top; // Index of the top item
-    StackItem **items; // Array of items
-};
 
 Stack *stack_init(void) {
     Stack *stack = (Stack *)malloc(sizeof(Stack));
@@ -46,13 +41,13 @@ void stack_destroy(Stack *stack) {
     }
 }
 
-StackItem *create_stack_item() {
+StackItem *create_stack_item(int64_t value) {
     StackItem *item = (StackItem *)malloc(sizeof(StackItem));
     if (item == NULL) {
         return NULL;
     }
 
-    item->data = 0; // TODO: placeholder for the proper struct
+    item->data = value;
 
     return item;
 }
@@ -72,7 +67,6 @@ bool stack_push(Stack *stack, StackItem *item) {
         size_t new_size = stack->size * 2;
         StackItem **new_items = (StackItem **)realloc(stack->items, new_size * sizeof(StackItem *));
         if (new_items == NULL) {
-            // TODO decide what here, wipe whole stack?
             return false;
         }
 
@@ -84,13 +78,12 @@ bool stack_push(Stack *stack, StackItem *item) {
     return true;
 }
 
-bool stack_pop(Stack *stack, StackItem *item) {
-    if (stack == NULL || item == NULL || stack->top == 0) {
+bool stack_pop(Stack *stack) {
+    if (stack == NULL || stack->top == 0) {
         return false;
     }
 
-    *item = *(stack->items[--stack->top]);
-    destroy_stack_item(stack->items[stack->top]);
+    destroy_stack_item(stack->items[--stack->top]);
     return true;
 }
 
