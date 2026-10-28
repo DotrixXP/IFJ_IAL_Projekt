@@ -10,45 +10,52 @@
 #include <stdlib.h>
 
 void error_handler(Error error) {
-  char* msg;
-
-  if (error.msg == NULL)
-    msg = "unspecified";
-  else
-    msg = error.msg;
+  const char* err_prefix;
 
   switch (error.code) {
     case ERR_LEX:
-      fprintf(stderr, "Lexical error: %s\n", msg);
+      err_prefix = "Lexical error";
       break;
     case ERR_SYNTAX:
-      fprintf(stderr, "Syntactic error: %s\n", msg);
+      err_prefix = "Syntactic error";
       break;
     case ERR_SEMANTIC_UNDEF:
-      fprintf(stderr, "Semantic error (undefined): %s\n", msg);
+      err_prefix = "Semantic error (undefined)";
       break;
     case ERR_SEMANTIC_REDEF:
-      fprintf(stderr, "Semantic error (redefined): %s\n", msg);
+      err_prefix = "Semantic error (redefined)";
       break;
     case ERR_SEMANTIC_ARGUMENTS:
-      fprintf(stderr, "Semantic error (arg/param count/type): %s\n", msg);
+      err_prefix = "Semantic error (arg/param count/type)";
       break;
     case ERR_SEMANTIC_TYPES:
-      fprintf(stderr, "Semantic error (type compatibility): %s\n", msg);
+      err_prefix = "Semantic error (type compatibility)";
       break;
     case ERR_SEMANTIC_CONST_OVERWRITE_ATTEMPT:
-      fprintf(stderr, "Semantic error (constant overwrite attempt): %s\n", msg);
+      err_prefix = "Semantic error (constant overwrite attempt)";
       break;
     case ERR_SEMANTIC_OTHER:
-      fprintf(stderr, "Semantic error: %s\n", msg);
+      err_prefix = "Semantic error";
       break;
     case ERR_COMPILER_INTERNAL:
-      fprintf(stderr, "Internal compiler error: %s\n", msg);
+      err_prefix = "Internal compiler error";
       break;
     default:
+      err_prefix = "undefined";
       break;
   }
 
-  free(error.msg);
+  if (error.msg.is_dynamic) {
+    if (error.msg.text.dynamic == NULL) {
+      fprintf(stderr, "%s: %s\n", err_prefix, "unspecified");
+    } else {
+      fprintf(stderr, "%s: %s\n", err_prefix, error.msg.text.dynamic);
+      free(error.msg.text.dynamic);
+    }
+
+  } else {
+    fprintf(stderr, "%s: %s\n", err_prefix, error.msg.text.constant);
+  }
+
   exit(error.code);
 }

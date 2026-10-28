@@ -4,6 +4,8 @@
 // Standard: C99
 // Header for error_handler.c
 
+#include <stdbool.h>
+
 #ifndef ERROR_HANDLER_H
 #define ERROR_HANDLER_H
 
@@ -23,19 +25,31 @@ typedef enum {
 } ErrorCode;
 
 /**
+ * @brief struct for containing either a dynamic or constant text message
+ */
+typedef struct {
+  bool is_dynamic;
+  union {
+    const char* constant;
+    char* dynamic;
+  } text;
+} Message;
+
+/**
  * @param code error code
  * @param msg error message as string
  */
 typedef struct {
   ErrorCode code;
-  char* msg;
+  Message msg;
 } Error;
 
 /**
  * @brief writes an error message to stderr and exits with a specified error
  * code
- * @param error Error struct containing a string with an error message (which is
- * freed by this function) and an error code
+ * @param error Error struct containing a string with an error message (either a
+ * string literal or a dynamic string -> thats freed in this case) and an error
+ * code
  */
 void error_handler(Error error);
 
