@@ -69,7 +69,7 @@ static void check_scanned_function_names(int* utest_result, FILE* input,
     alarm(2);
 
     for (;;) {
-      Token token = get_next_token();
+      Token token = get_next_token(EOL_OPTIONAL);
       if (token.type == TOKEN_IDENTIFIER || token.type == TOKEN_LIT_STRING) {
         free(token.value.str_value);
       }
@@ -363,11 +363,11 @@ UTEST(function_list, scanner_collects_function_names_from_factorial_shape) {
 
   ASSERT_NE(NULL, input);
   ASSERT_GE(fputs("def factorialIterative(n: Int): Int =\n"
-                  "  n\n"
+                  " n\n"
                   "def factorialRecursive(n: Int): Int =\n"
-                  "  n\n"
+                  " n\n"
                   "@main def factorialExample(): Unit =\n"
-                  "  print(1)\n",
+                  " print(1)\n",
                   input),
             0);
   rewind(input);
@@ -390,8 +390,8 @@ UTEST(function_list, scanner_collects_underscore_function_names_in_order) {
   FILE* input = tmpfile();
 
   ASSERT_NE(NULL, input);
-  ASSERT_GE(fputs("def _first(): Unit =\n  1\n"
-                  "def second_function(): Unit =\n  2\n",
+  ASSERT_GE(fputs("def _first(): Unit =\n 1\n"
+                  "def second_function(): Unit =\n 2\n",
                   input),
             0);
   rewind(input);
@@ -412,7 +412,7 @@ UTEST(function_list, scanner_collects_variable_length_function_names) {
       names[i][j] = (char)('a' + (j % 26));
     }
     names[i][lengths[i]] = '\0';
-    ASSERT_GT(fprintf(input, "def %s(): Unit =\n  1\n", names[i]), 0);
+    ASSERT_GT(fprintf(input, "def %s(): Unit =\n 1\n", names[i]), 0);
   }
   rewind(input);
 

@@ -52,7 +52,7 @@ TEST_CASE_SRCS = $(filter-out $(TEST_DIR)/main.c, $(TEST_SRCS))
 TEST_OBJS = $(patsubst $(TEST_DIR)/%.c, $(TEST_BIN_DIR)/%.o, $(TEST_SRCS))
 TEST_APP_OBJS = $(filter-out $(BIN_DIR)/main.o, $(OBJS))
 TEST_DEPS = $(TEST_OBJS:.o=.d)
-TEST_WRAP_FLAGS = -Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=free -Wl,--wrap=string_append
+TEST_WRAP_FLAGS = -Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=free -Wl,--wrap=string_append -Wl,--wrap=stack_peek
 
 # GPT 6.1 Sol: Isolated GCC/gcov build, including counters from forked tests.
 coverage:

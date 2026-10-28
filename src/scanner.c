@@ -9,11 +9,13 @@
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "dynamic_string.h"
 #include "function_list.h"
+#include "stack.h"
 #include "utils.h"
 
 typedef enum {
@@ -40,7 +42,26 @@ static size_t current_horizontal_pos = 0;
 static FunctionList* function_list = NULL;
 static bool expecting_func_identifier = false;
 
+static bool tab_flag = false;
+static bool at_line_start = true;
+static bool line_layout_processed = true;  // skips first line indentation check
+static bool line_starts_with_closing_bracket = false;
+
+static Stack* indent_stack = NULL;
+static int64_t current_indent_level = 0;
+static size_t pending_dedents = 0;
+static size_t pending_indents = 0;
+static size_t bracket_depth = 0;
+static int64_t bracket_base_indent = 0;
+
 FunctionList* scanner_get_function_list(void) { return function_list; }
+
+void scanner_free_stack(void) {
+  if (indent_stack != NULL) {
+    stack_destroy(indent_stack);
+    indent_stack = NULL;
+  }
+}
 
 void scanner_free_function_list(void) {
   if (function_list != NULL) {
@@ -49,11 +70,25 @@ void scanner_free_function_list(void) {
   }
 }
 
-static Token create_token(TokenType type, size_t line, size_t vertical_pos) {
+void check_tab_flag(void) {
+  if (tab_flag) {
+    terminate(ERRROR_LEXICAL,
+              "Unexpected tab character at the beginning of a line");
+  }
+}
+
+void reset_flags(void) {
+  tab_flag = false;
+  at_line_start = true;
+  line_starts_with_closing_bracket = false;
+  line_layout_processed = false;
+}
+
+static Token create_token(TokenType type, size_t line, size_t horizontal_pos) {
   Token token;
   token.type = type;
   token.line = line;
-  token.vertical_pos = vertical_pos;
+  token.horizontal_pos = horizontal_pos;
   token.value.int_value = 0;
   return token;
 }
@@ -73,18 +108,95 @@ static void unget_character(int character) {
   }
 }
 
-Token get_next_token(void) {
+static void count_leading_space(void) { current_indent_level++; }
+
+static void process_line_indentation(void) {
+  StackItem top_item;
+
+  if (!stack_peek(indent_stack, &top_item)) {
+    terminate(INTERNAL_ERROR, "Failed to inspect indentation stack");
+  }
+
+  int64_t top_indent_level = top_item.data;
+
+  if (bracket_depth > 0) {
+    if (line_starts_with_closing_bracket) {
+      if (current_indent_level != bracket_base_indent) {
+        terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+      }
+    } else if (bracket_base_indent > 0 &&
+               current_indent_level <= bracket_base_indent) {
+      terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+    }
+
+    return;
+  }
+
+  if (current_indent_level > top_indent_level) {
+    StackItem* item = create_stack_item(current_indent_level);
+    if (item == NULL || !stack_push(indent_stack, item)) {
+      destroy_stack_item(item);
+      terminate(INTERNAL_ERROR, "Failed to push indent level");
+    }
+
+    pending_indents++;
+    return;
+  }
+
+  if (current_indent_level < top_indent_level) {
+    while (stack_peek(indent_stack, &top_item) &&
+           top_item.data > current_indent_level) {
+      stack_pop(indent_stack);
+      pending_dedents++;
+    }
+
+    if (!stack_peek(indent_stack, &top_item) ||
+        top_item.data != current_indent_level) {
+      terminate(ERRROR_LEXICAL, "Invalid indentation level");
+    }
+  }
+}
+
+Token get_next_token(EOLFlag eol_flag) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
+
   size_t block_comment_depth = 0;
   static size_t parenthesis_depth = 0;
   bool block_comment_has_newline = false;
+
+  if (indent_stack == NULL) {
+    indent_stack = stack_init();
+    if (indent_stack == NULL) {
+      terminate(INTERNAL_ERROR, "Failed to initialize indent stack");
+    }
+    bool success = stack_push(indent_stack, create_stack_item(0));
+    if (!success) {
+      terminate(INTERNAL_ERROR, "Failed to push initial indent level");
+    }
+  }
+
+  if (pending_dedents > 0) {
+    pending_dedents--;
+    return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
+  }
+
   while (1) {
     int character = read_character();
 
     switch (state) {
       case STATE_START:
         if (character == EOF) {
+          StackItem top_item;
+          bool success = stack_peek(indent_stack, &top_item);
+
+          if (success) {
+            if (indent_stack->top > 1) {
+              stack_pop(indent_stack);
+              return create_token(TOKEN_DEDENT, current_line,
+                                  current_horizontal_pos);
+            }
+          }
           return create_token(TOKEN_EOF, current_line, current_horizontal_pos);
         }
 
@@ -93,25 +205,74 @@ Token get_next_token(void) {
         }
 
         if (character == ' ') {
+          if (at_line_start) {
+            count_leading_space();
+          }
+
           continue;
+        }
+
+        if (character == '\t' && at_line_start) {
+          tab_flag = true;
+          continue;
+        }
+
+        if (eol_flag == EOL_REQUIRED && character != '\n' && character != '/') {
+          terminate(ERRROR_LEXICAL, "Expected end of line");
         }
 
         // Specific tokens
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
           current_line++;
-          int comment_vertical_pos = 0;
-          comment_vertical_pos = current_horizontal_pos;
+          int comment_horizontal_pos = 0;
+          comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
+          current_indent_level = 0;
+          reset_flags();
 
           if (parenthesis_depth > 0) {
+            if (bracket_base_indent > 0) {
+              return create_token(TOKEN_EOL, current_line - 1,
+                                  comment_horizontal_pos);
+            }
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
           }
 
           return create_token(TOKEN_EOL, current_line - 1,
-                              comment_vertical_pos);
+                              comment_horizontal_pos);
         }
+
+        if (character == ')' && at_line_start) {
+          line_starts_with_closing_bracket = true;
+        }
+
+        check_tab_flag();
+        at_line_start = false;
+
+        if (!line_layout_processed && character != '/') {
+          process_line_indentation();
+          line_layout_processed = true;
+
+          if (pending_indents > 0 || pending_dedents > 0) {
+            unget_character(character);
+
+            if (pending_indents > 0) {
+              pending_indents--;
+              return create_token(TOKEN_INDENT, current_line,
+                                  current_horizontal_pos);
+            }
+
+            pending_dedents--;
+            return create_token(TOKEN_DEDENT, current_line,
+                                current_horizontal_pos);
+          }
+        }
+
         if (character == '+') {
           return create_token(TOKEN_PLUS, current_line, current_horizontal_pos);
         }
@@ -124,15 +285,25 @@ Token get_next_token(void) {
                               current_horizontal_pos);
         }
         if (character == '(') {
+          if (bracket_depth == 0) {
+            bracket_base_indent = current_indent_level;
+          }
+
+          bracket_depth++;
           parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
+                             
                               current_horizontal_pos);
         }
         if (character == ')') {
+          if (bracket_depth > 0) {
+            bracket_depth--;
+          }
           if (parenthesis_depth > 0) {
             parenthesis_depth--;
           }
           return create_token(TOKEN_RPAREN, current_line,
+                             
                               current_horizontal_pos);
         }
         if (character == ',') {
@@ -177,10 +348,12 @@ Token get_next_token(void) {
             terminate(INTERNAL_ERROR,
                       "Failed to allocate memory for token buffer");
           }
+
           const char first_char[2] = {character, '\0'};
           if (string_append(&token_buffer, first_char) != 0) {
             terminate(INTERNAL_ERROR, "Failed to append to token buffer");
           }
+
           state = STATE_IDENTIFIER_OR_KEYWORD;
           continue;
         }
@@ -406,23 +579,33 @@ Token get_next_token(void) {
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          return create_token(
-              block_comment_has_newline && parenthesis_depth == 0 ? TOKEN_EOL
-                                                                  : TOKEN_EOF,
-              current_line, current_horizontal_pos);
+          if (block_comment_has_newline && parenthesis_depth == 0) {
+            block_comment_has_newline = false;
+            return create_token(TOKEN_EOL, current_line,
+                                current_horizontal_pos);
+          }
+          state = STATE_START;
+          continue;
         }
+
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
+
           current_line++;
-          int comment_vertical_pos = 0;
-          comment_vertical_pos = current_horizontal_pos;
+          int comment_horizontal_pos = 0;
+          comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
+          current_indent_level = 0;
+          reset_flags();
           if (parenthesis_depth > 0) {
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
           }
           return create_token(TOKEN_EOL, current_line - 1,
-                              comment_vertical_pos);
+                              comment_horizontal_pos);
         }
         continue;
       case STATE_SLASH:
@@ -433,6 +616,8 @@ Token get_next_token(void) {
           block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
           continue;
+        } else if (eol_flag == EOL_REQUIRED) {
+          terminate(ERRROR_LEXICAL, "Expected end of line");
         } else {
           if (block_comment_has_newline) {
             fprintf(stderr, "Unexpected token after multiline comment\n");
@@ -524,6 +709,9 @@ Token get_next_token(void) {
         }
 
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
           current_line++;
           current_horizontal_pos = 0;
           block_comment_has_newline = true;
@@ -556,13 +744,11 @@ Token get_next_token(void) {
 
         if (character == '/') {
           state = STATE_SLASH;
+          at_line_start = false;
           continue;
         }
         fprintf(stderr, "Unexpected token after multiline comment\n");
         exit(2);
-    }
-    if (state != STATE_START && state != STATE_IDENTIFIER_OR_KEYWORD) {
-      expecting_func_identifier = false;
     }
   }
 
