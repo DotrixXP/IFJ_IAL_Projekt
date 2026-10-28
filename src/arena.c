@@ -15,7 +15,7 @@
 
 /**
  * @union MaxAlign
- * @brief Union that serves the same purpose as max_align_t in C11. It's members
+ * @brief Union that serves the same purpose as max_align_t in C11. Its members
  * are never accessed.
  */
 typedef union {
@@ -27,7 +27,7 @@ typedef union {
   void (*fp)(void);
 } MaxAlign;
 
-// Aligment of MaxAlign. Equivalent of _Alignof(MaxAlign) in C11.
+// Alignment of MaxAlign. Equivalent of _Alignof(MaxAlign) in C11.
 #define ALIGN       \
   (offsetof(        \
       struct {      \
@@ -56,7 +56,7 @@ struct Arena {
 /**
  * @brief Creates a new chunk based on given size.
  *
- * @note Real size of allocated chunk is max(min_size, 64 KiB) rounded up to the
+ * @note Real size of allocated chunk is max(min_size, 16 KiB) rounded up to the
  * alignment.
  *
  * @param min_size Minimum size of the chunk

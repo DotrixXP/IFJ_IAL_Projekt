@@ -35,17 +35,20 @@
  * ASAN_OPTIONS=allocator_may_return_null=1. */
 
 /* Mirrors DEFAULT_CHUNK_SIZE in arena.c: every chunk holds at least this. */
-enum { arena_default_capacity = 64 * 1024 };
+enum { arena_default_capacity = 16 * 1024 };
 
 /* Scalar types the compiler keeps in arena memory (AST nodes, token values,
- * lists). Every block must be aligned for all of them. */
+ * lists) plus every type of MaxAlign in arena.c. Every block must be aligned
+ * for all of them, which is 16 bytes on x86_64 because of long double. */
 typedef union {
   void* pointer;
   void (*function)(void);
   size_t size;
   int64_t integer;
+  long long_value;
   long long long_integer;
   double real;
+  long double long_real;
 } ArenaScalar;
 
 /* C99 has no _Alignof; a member that follows a char starts at an offset equal

@@ -31,7 +31,7 @@ Arena* arena_init(size_t min_size);
 /**
  * @brief Allocates a chunk of memory from arena.
  *
- * @note Memory is aligned to sizeof(void*) and is not zeroed
+ * @note Memory is aligned for any type (same as malloc) and is not zeroed
  *
  * @param arena Arena to allocate from
  * @param size Size of allocated space
