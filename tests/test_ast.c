@@ -55,7 +55,7 @@ static Token plain_token(TokenType type, size_t line, size_t column) {
   memset(&token, 0, sizeof(token));
   token.type = type;
   token.line = line;
-  token.vertical_pos = column;
+  token.horizontal_pos = column;
   return token;
 }
 

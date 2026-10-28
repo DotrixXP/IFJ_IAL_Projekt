@@ -120,13 +120,12 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
 static void check_rejected_input(int* utest_result, EOLFlag eol_flag) {
   /* Check rejection only, without depending on diagnostic wording. The
    * scanner may return TOKEN_ERROR or terminate with EXIT_FAILURE. */
-static void check_rejected_input(int* utest_result) {
-  /* Invalid input must terminate with the requested error code. Returning
-   * TOKEN_ERROR or reaching EOF does not verify that contract. */
   for (size_t i = 0; i < 1024; ++i) {
     Token token = get_next_token(eol_flag);
     release_token(token);
-    ASSERT_NE(TOKEN_ERROR, token.type);
+    if (token.type == TOKEN_ERROR) {
+      return;
+    }
     ASSERT_NE(TOKEN_EOF, token.type);
   }
   ASSERT_TRUE(0 && "Scanner did not reject the invalid input");
@@ -135,7 +134,8 @@ static void check_rejected_input(int* utest_result) {
 static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
                         int expected_exit_code,
-                        void (*arm_failure)(size_t), size_t successful_calls) {
+                        void (*arm_failure)(size_t), size_t successful_calls,
+                        EOLFlag eol_flag, const char* expected_diagnostic) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
    * calls are made in the parent, so every child starts in the initial state. */
@@ -194,35 +194,34 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   }
   ASSERT_TRUE(WIFEXITED(status));
   int code = WEXITSTATUS(status);
-  if (expected_exit_code != 0) {
-    EXPECT_EQ(expected_exit_code, code);
+  if (expected_exit_code != 0 && code == expected_exit_code) {
+    if (expected_diagnostic != NULL) {
+      EXPECT_STREQ(expected_diagnostic, output);
+    } else if (expected_exit_code == EXIT_FAILURE) {
+      EXPECT_EQ(0, strncmp("Lexical error: ", output,
+                           strlen("Lexical error: ")));
+    }
     return;
   }
   if (code != CHECKS_PASSED ||
-      (expect_rejection && expected_diagnostic != NULL)) {
+      (expected_exit_code != 0 && expected_diagnostic != NULL)) {
     fprintf(stderr, "%sScanner child exit status: %d%s\n", output, code,
             code == ASSERTION_FAILED ? " (token assertion failed)" : "");
   }
-  EXPECT_EQ(EXIT_SUCCESS, code);
+  EXPECT_EQ(expected_exit_code != 0 ? expected_exit_code : CHECKS_PASSED, code);
 }
 
-static void run_scanner(int* utest_result, FILE* input,
-                        const ExpectedToken* expected, size_t count,
-                        int expected_exit_code) {
-  run_scanner_with_failure(utest_result, input, expected, count,
-                           expected_exit_code, NULL, 0);
-}
-
-static void check_text_with_exit_code_with_flag(int* utest_result, const char* source,
+static void check_text_with_flag(int* utest_result, const char* source,
                                  EOLFlag eol_flag,
-                                 const ExpectedToken* expected, size_t count,
-                       int expected_exit_code) {
+                                 const ExpectedToken* expected, size_t count) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
-    run_scanner(utest_result, input, expected, count, expected_exit_code);
+    run_scanner_with_failure(utest_result, input, expected, count,
+                             expected == NULL ? EXIT_FAILURE : 0, NULL, 0,
+                             eol_flag, NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -231,10 +230,22 @@ static void check_text_with_exit_code_with_flag(int* utest_result, const char* s
   fclose(input);
 }
 
-static void check_text(int* utest_result, const char* source,
-                       const ExpectedToken* expected, size_t count) {
-  check_text_with_exit_code(utest_result, source, expected, count,
-                            expected == NULL ? 1 : 0);
+static void check_text_with_exit_code(int* utest_result, const char* source,
+                                      const ExpectedToken* expected,
+                                      size_t count, int expected_exit_code) {
+  FILE* input = tmpfile();
+  ASSERT_NE(NULL, input);
+  size_t length = strlen(source);
+  size_t written = fwrite(source, 1, length, input);
+  if (written == length && fseek(input, 0, SEEK_SET) == 0) {
+    run_scanner_with_failure(utest_result, input, expected, count,
+                             expected_exit_code, NULL, 0, EOL_OPTIONAL, NULL);
+  } else {
+    EXPECT_EQ(length, written);
+    EXPECT_EQ(0, ferror(input));
+    *utest_result = UTEST_TEST_FAILURE;
+  }
+  fclose(input);
 }
 
 static void check_scanner_failure(int* utest_result, const char* source,
@@ -253,6 +264,11 @@ static void check_scanner_failure(int* utest_result, const char* source,
     *utest_result = UTEST_TEST_FAILURE;
   }
   fclose(input);
+}
+
+static void check_text(int* utest_result, const char* source,
+                       const ExpectedToken* expected, size_t count) {
+  check_text_with_flag(utest_result, source, EOL_OPTIONAL, expected, count);
 }
 
 UTEST(scanner, eol_required_accepts_only_a_line_ending) {

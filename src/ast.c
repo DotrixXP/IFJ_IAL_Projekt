@@ -42,7 +42,7 @@ AstNode* ast_create_literal(Ast* ast, const Token* token, DataType data_type) {
   node->type = AST_NODE_LITERAL;
   node->data_type = data_type;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
 
   switch (data_type) {
     case TYPE_INT:
@@ -76,7 +76,7 @@ AstNode* ast_create_identifier(Ast* ast, const Token* token,
   node->type = AST_NODE_IDENTIFIER;
   node->data_type = data_type;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.Identifier.name = arena_strcpy(ast->arena, token->value.str_value);
 
   if (!node->data.Identifier.name) return NULL;
@@ -95,7 +95,7 @@ AstNode* ast_create_var_decl(Ast* ast, const Token* token, DataType data_type,
   node->type = AST_NODE_VAR_DECL;
   node->data_type = data_type;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.VarDecl.name = arena_strcpy(ast->arena, token->value.str_value);
   if (!node->data.VarDecl.name) return NULL;
 
@@ -114,7 +114,7 @@ AstNode* ast_create_unary_op(Ast* ast, const Token* token, AstNode* op_node) {
   node->type = AST_NODE_UNARY_OP;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.UnaryOp.op = token->type;
   node->data.UnaryOp.op_node = op_node;
 
@@ -132,7 +132,7 @@ AstNode* ast_create_binary_op(Ast* ast, const Token* token,
   node->type = AST_NODE_BINARY_OP;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.BinaryOp.op = token->type;
   node->data.BinaryOp.left_branch = left_branch;
   node->data.BinaryOp.right_branch = right_branch;
@@ -151,7 +151,7 @@ AstNode* ast_create_assignment(Ast* ast, const Token* token,
   node->type = AST_NODE_ASSIGNMENT;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.Assignment.dest_name =
       arena_strcpy(ast->arena, token->value.str_value);
   if (!node->data.Assignment.dest_name) return NULL;
@@ -172,7 +172,7 @@ AstNode* ast_create_if(Ast* ast, const Token* token, AstNode* condition,
   node->type = AST_NODE_IF;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.IfStmt.condition = condition;
   node->data.IfStmt.if_branch = if_branch;
   node->data.IfStmt.else_branch = else_branch;
@@ -191,7 +191,7 @@ AstNode* ast_create_while(Ast* ast, const Token* token, AstNode* condition,
   node->type = AST_NODE_WHILE;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.WhileStmt.condition = condition;
   node->data.WhileStmt.body = body;
 
@@ -209,7 +209,7 @@ AstNode* ast_create_func_def(Ast* ast, const Token* token, DataType return_type,
   node->type = AST_NODE_FUNC_DEF;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.FuncDef.name = arena_strcpy(ast->arena, token->value.str_value);
   if (!node->data.FuncDef.name) return NULL;
 
@@ -234,7 +234,7 @@ AstNode* ast_create_call(Ast* ast, const Token* token, AstList* args) {
   node->type = AST_NODE_CALL;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.Call.func_name = arena_strcpy(ast->arena, token->value.str_value);
   if (!node->data.Call.func_name) return NULL;
 
@@ -256,7 +256,7 @@ AstNode* ast_create_return(Ast* ast, const Token* token, AstNode* expr) {
   node->type = AST_NODE_RETURN;
   node->data_type = TYPE_UNKNOWN;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.ReturnStmt.expr = expr;
 
   return node;
@@ -272,7 +272,7 @@ AstNode* ast_create_param(Ast* ast, const Token* token, DataType data_type) {
   node->type = AST_NODE_PARAM;
   node->data_type = data_type;
   node->line = token->line;
-  node->horizontal_pos = token->vertical_pos;
+  node->horizontal_pos = token->horizontal_pos;
   node->data.Param.name = arena_strcpy(ast->arena, token->value.str_value);
   if (!node->data.Param.name) return NULL;
 

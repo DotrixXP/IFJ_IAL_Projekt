@@ -124,7 +124,8 @@ static void process_line_indentation(void) {
       if (current_indent_level != bracket_base_indent) {
         terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
       }
-    } else if (current_indent_level <= bracket_base_indent) {
+    } else if (bracket_base_indent > 0 &&
+               current_indent_level <= bracket_base_indent) {
       terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
     }
 
@@ -156,25 +157,13 @@ static void process_line_indentation(void) {
   }
 }
 
-static Token create_eol_token(EOLFlag eol_flag) {
-  if (eol_flag == EOL_FORBIDDEN) {
-    terminate(ERRROR_LEXICAL, "Unexpected end of line");
-  }
-
-  size_t line = current_line;
-  size_t horizontal_pos = current_horizontal_pos;
-
-  current_line++;
-  current_horizontal_pos = 0;
-  current_indent_level = 0;
-  reset_flags();
-
-  return create_token(TOKEN_EOL, line, horizontal_pos);
-}
-
 Token get_next_token(EOLFlag eol_flag) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
+
+  size_t block_comment_depth = 0;
+  static size_t parenthesis_depth = 0;
+  bool block_comment_has_newline = false;
 
   if (indent_stack == NULL) {
     indent_stack = stack_init();
@@ -197,9 +186,6 @@ Token get_next_token(EOLFlag eol_flag) {
     return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
   }
 
-  size_t block_comment_depth = 0;
-  static size_t parenthesis_depth = 0;
-  bool block_comment_has_newline = false;
   while (1) {
     int character = read_character();
 
@@ -253,6 +239,10 @@ Token get_next_token(EOLFlag eol_flag) {
           reset_flags();
 
           if (parenthesis_depth > 0) {
+            if (bracket_base_indent > 0) {
+              return create_token(TOKEN_EOL, current_line - 1,
+                                  comment_horizontal_pos);
+            }
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
@@ -594,10 +584,13 @@ Token get_next_token(EOLFlag eol_flag) {
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          return create_token(
-              block_comment_has_newline && parenthesis_depth == 0 ? TOKEN_EOL
-                                                                  : TOKEN_EOF,
-              current_line, current_horizontal_pos);
+          if (block_comment_has_newline && parenthesis_depth == 0) {
+            block_comment_has_newline = false;
+            return create_token(TOKEN_EOL, current_line,
+                                current_horizontal_pos);
+          }
+          state = STATE_START;
+          continue;
         }
 
         if (character == '\n') {
@@ -721,6 +714,9 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '\n') {
+          if (eol_flag == EOL_FORBIDDEN) {
+            terminate(ERRROR_LEXICAL, "Unexpected end of line");
+          }
           current_line++;
           current_horizontal_pos = 0;
           block_comment_has_newline = true;
