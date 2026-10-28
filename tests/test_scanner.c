@@ -269,6 +269,25 @@ UTEST(scanner, eol_required_rejects_a_non_empty_line) {
   check_text_with_flag(utest_result, "42", EOL_REQUIRED, NULL, 0);
 }
 
+UTEST(scanner, eol_required_rejects_division) {
+  const char* sources[] = {"/42\n", "/\n", "/"};
+  const EOLFlag flags[] = {EOL_REQUIRED};
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    /* Reject the slash itself, even when its lookahead is a newline or EOF. */
+    check_text_with_flags(utest_result, sources[i], flags, NULL, 0, 1);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
+UTEST(scanner, eol_required_rejects_division_left_by_token_lookahead) {
+  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED};
+  const ExpectedToken expected[] = {I(42)};
+  check_text_with_flags(utest_result, "42/2\n", flags, expected,
+                        COUNT(expected), 1);
+}
+
 UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
   check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
 }
