@@ -1,11 +1,13 @@
 // scanner.c
 // IFJ_IAL_compiler, 9.10. 2026
-// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00), Matej Stanicek (xstanim00)
-// Standard: C99 Lexical Analyzer for IFJ26 language.
+// Authors: Michal Knop (xknopmi00), Dominik Pazdera (xpazded00), Matej Stanicek
+// (xstanim00) Standard: C99 Lexical Analyzer for IFJ26 language.
 
 #include "scanner.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,7 +32,7 @@ typedef enum {
   STATE_LESS,
   STATE_GREATER,
   STATE_STRING_ESCAPE,
-  STATE_BLOCK_COMMENT_STAR,
+  STATE_AFTER_MULTILINE_COMMENT,
 
 } ScannerState;
 
@@ -171,8 +173,7 @@ static Token create_eol_token(EOLFlag eol_flag) {
 }
 
 Token get_next_token(EOLFlag eol_flag) {
-  static ScannerState block_comment_state = STATE_START;
-  ScannerState state = block_comment_state;
+  ScannerState state = STATE_START;
   DynamicString token_buffer;
 
   if (indent_stack == NULL) {
@@ -196,6 +197,9 @@ Token get_next_token(EOLFlag eol_flag) {
     return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
   }
 
+  size_t block_comment_depth = 0;
+  static size_t parenthesis_depth = 0;
+  bool block_comment_has_newline = false;
   while (1) {
     int character = read_character();
 
@@ -247,6 +251,13 @@ Token get_next_token(EOLFlag eol_flag) {
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
+
+          if (parenthesis_depth > 0) {
+            state = STATE_START;
+            block_comment_has_newline = false;
+            continue;
+          }
+
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
@@ -294,14 +305,20 @@ Token get_next_token(EOLFlag eol_flag) {
           }
 
           bracket_depth++;
+          parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
+                             
                               current_horizontal_pos);
         }
         if (character == ')') {
           if (bracket_depth > 0) {
             bracket_depth--;
           }
+          if (parenthesis_depth > 0) {
+            parenthesis_depth--;
+          }
           return create_token(TOKEN_RPAREN, current_line,
+                             
                               current_horizontal_pos);
         }
         if (character == ',') {
@@ -477,7 +494,15 @@ Token get_next_token(EOLFlag eol_flag) {
           unget_character(character);
           Token token =
               create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
+
+          errno = 0;
           token.value.int_value = strtoll(token_buffer.data, NULL, 10);
+
+          if (errno == ERANGE) {
+            string_free(&token_buffer);
+            terminate(ERRROR_LEXICAL, "Integer literal out of range");
+          }
+
           string_free(&token_buffer);
           return token;
         } else if (character == '.') {
@@ -517,7 +542,13 @@ Token get_next_token(EOLFlag eol_flag) {
           unget_character(character);
           Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
                                      current_horizontal_pos);
+          errno = 0;
           token.value.fp_value = strtod(token_buffer.data, NULL);
+
+          if (errno == ERANGE || !isfinite(token.value.fp_value)) {
+            string_free(&token_buffer);
+            terminate(ERRROR_LEXICAL, "Double literal out of range");
+          }
           string_free(&token_buffer);
           return token;
         } else if (isdigit(character)) {
@@ -563,8 +594,10 @@ Token get_next_token(EOLFlag eol_flag) {
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          state = STATE_START;
-          continue;
+          return create_token(
+              block_comment_has_newline && parenthesis_depth == 0 ? TOKEN_EOL
+                                                                  : TOKEN_EOF,
+              current_line, current_horizontal_pos);
         }
 
         if (character == '\n') {
@@ -578,6 +611,11 @@ Token get_next_token(EOLFlag eol_flag) {
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
+          if (parenthesis_depth > 0) {
+            state = STATE_START;
+            block_comment_has_newline = false;
+            continue;
+          }
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
@@ -587,12 +625,16 @@ Token get_next_token(EOLFlag eol_flag) {
           state = STATE_LINE_COMMENT;
           continue;
         } else if (character == '*') {
+          block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
-          block_comment_state = STATE_BLOCK_COMMENT;
           continue;
         } else if (eol_flag == EOL_REQUIRED) {
           terminate(ERRROR_LEXICAL, "Expected end of line");
         } else {
+          if (block_comment_has_newline) {
+            fprintf(stderr, "Unexpected token after multiline comment\n");
+            exit(2);
+          }
           unget_character(character);
           return create_token(TOKEN_DIVIDE, current_line,
                               current_horizontal_pos);
@@ -651,41 +693,71 @@ Token get_next_token(EOLFlag eol_flag) {
         if (character == EOF) {
           terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
         }
-        if (character == '*') {
-          state = STATE_BLOCK_COMMENT_STAR;
-          block_comment_state = state;
-          continue;
-        }
 
-        if (character == '\n') {
-          block_comment_state = state;
-          return create_eol_token(eol_flag);
-        }
-        continue;
-      case STATE_BLOCK_COMMENT_STAR:
-        if (character == EOF) {
-          terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
+        if (character == '*') {
+          int next_character = read_character();
+
+          if (next_character == '/') {
+            block_comment_depth--;
+
+            if (block_comment_depth == 0) {
+              state = block_comment_has_newline ? STATE_AFTER_MULTILINE_COMMENT
+                                                : STATE_START;
+            }
+          } else {
+            unget_character(next_character);
+          }
+
+          continue;
         }
 
         if (character == '/') {
-          state = STATE_START;
-          block_comment_state = STATE_START;
-          at_line_start = false;
+          int next_character = read_character();
+          if (next_character == '*') {
+            block_comment_depth++;
+          } else {
+            unget_character(next_character);
+          }
+        }
+
+        if (character == '\n') {
+          current_line++;
+          current_horizontal_pos = 0;
+          block_comment_has_newline = true;
+        }
+
+        continue;
+      case STATE_AFTER_MULTILINE_COMMENT:
+        if (character == ' ') {
           continue;
         }
 
-        if (character == '*') {
-          state = STATE_BLOCK_COMMENT_STAR;
-        } else {
-          state = STATE_BLOCK_COMMENT;
-        }
-
-        block_comment_state = state;
-
         if (character == '\n') {
-          return create_eol_token(eol_flag);
+          Token token =
+              create_token(TOKEN_EOL, current_line, current_horizontal_pos);
+
+          current_line++;
+          current_horizontal_pos = 0;
+          if (parenthesis_depth > 0) {
+            state = STATE_START;
+            block_comment_has_newline = false;
+            continue;
+          }
+          return token;
         }
-        continue;
+
+        if (character == EOF) {
+          return create_token(parenthesis_depth == 0 ? TOKEN_EOL : TOKEN_EOF,
+                              current_line, current_horizontal_pos);
+        }
+
+        if (character == '/') {
+          state = STATE_SLASH;
+          at_line_start = false;
+          continue;
+        }
+        fprintf(stderr, "Unexpected token after multiline comment\n");
+        exit(2);
     }
   }
 
