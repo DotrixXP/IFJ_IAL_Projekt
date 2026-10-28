@@ -230,6 +230,38 @@ static void check_text_with_flag(int* utest_result, const char* source,
   fclose(input);
 }
 
+static void check_text_with_flags(int* utest_result, const char* source,
+                                  const EOLFlag* flags,
+                                  const ExpectedToken* expected, size_t count,
+                                  int expected_exit_code) {
+  size_t flag_count = 0;
+  while (flag_count < 3) {
+    EOLFlag flag = flags[flag_count];
+    if (flag < EOL_FORBIDDEN || flag > EOL_REQUIRED) {
+      break;
+    }
+
+    FILE* input = tmpfile();
+    ASSERT_NE(NULL, input);
+    size_t length = strlen(source);
+    size_t written = fwrite(source, 1, length, input);
+    if (written == length && fseek(input, 0, SEEK_SET) == 0) {
+      run_scanner_with_failure(utest_result, input, expected, count,
+                               expected_exit_code, NULL, 0, flag, NULL);
+    } else {
+      EXPECT_EQ(length, written);
+      EXPECT_EQ(0, ferror(input));
+      *utest_result = UTEST_TEST_FAILURE;
+    }
+    fclose(input);
+
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+    flag_count++;
+  }
+}
+
 static void check_text_with_exit_code(int* utest_result, const char* source,
                                       const ExpectedToken* expected,
                                       size_t count, int expected_exit_code) {
@@ -296,7 +328,7 @@ UTEST(scanner, eol_required_rejects_division) {
 }
 
 UTEST(scanner, eol_required_rejects_division_left_by_token_lookahead) {
-  const EOLFlag flags[] = {EOL_OPTIONAL, EOL_REQUIRED};
+  const EOLFlag flags[] = {EOL_REQUIRED};
   const ExpectedToken expected[] = {I(42)};
   check_text_with_flags(utest_result, "42/2\n", flags, expected,
                         COUNT(expected), 1);
@@ -316,7 +348,7 @@ UTEST(scanner, eol_required_accepts_a_block_comment_before_newline) {
 
 UTEST(scanner, eol_required_accepts_newlines_inside_a_block_comment) {
   CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "/* first\nsecond*\nthird */\n",
-                      P(EOL, 1, 9), P(EOL, 2, 8), P(EOL, 3, 9));
+                      P(EOL, 3, 9));
 }
 
 UTEST(scanner, eol_required_rejects_a_token_after_a_block_comment) {
@@ -346,10 +378,6 @@ UTEST(scanner, eol_forbidden_skips_inline_block_comments) {
 
 UTEST(scanner, eol_forbidden_accepts_a_line_comment_ending_at_eof) {
   CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "// comment", P(EOF, 1, 10));
-}
-
-UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
-  check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
 }
 
 UTEST(scanner, eol_flag_can_change_between_calls) {

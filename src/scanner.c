@@ -53,6 +53,8 @@ static size_t pending_dedents = 0;
 static size_t pending_indents = 0;
 static size_t bracket_depth = 0;
 static int64_t bracket_base_indent = 0;
+static size_t block_comment_depth = 0;
+static bool block_comment_has_newline = false;
 
 FunctionList* scanner_get_function_list(void) { return function_list; }
 
@@ -161,9 +163,7 @@ Token get_next_token(EOLFlag eol_flag) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
 
-  size_t block_comment_depth = 0;
   static size_t parenthesis_depth = 0;
-  bool block_comment_has_newline = false;
 
   if (indent_stack == NULL) {
     indent_stack = stack_init();
@@ -729,15 +729,16 @@ Token get_next_token(EOLFlag eol_flag) {
 
           current_line++;
           current_horizontal_pos = 0;
+          block_comment_has_newline = false;
           if (parenthesis_depth > 0) {
             state = STATE_START;
-            block_comment_has_newline = false;
             continue;
           }
           return token;
         }
 
         if (character == EOF) {
+          block_comment_has_newline = false;
           return create_token(parenthesis_depth == 0 ? TOKEN_EOL : TOKEN_EOF,
                               current_line, current_horizontal_pos);
         }
