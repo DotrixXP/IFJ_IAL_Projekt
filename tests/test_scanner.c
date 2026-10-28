@@ -283,6 +283,18 @@ UTEST(scanner, eol_required_rejects_a_non_empty_line) {
   check_text_with_flag(utest_result, "42", EOL_REQUIRED, NULL, 0);
 }
 
+UTEST(scanner, eol_required_rejects_division) {
+  /* Each input must fail on the first call: there is no later token whose
+   * rejection could accidentally make the test pass. */
+  const char* sources[] = {"/", "/\n", "/ "};
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    check_text_with_flag(utest_result, sources[i], EOL_REQUIRED, NULL, 0);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
 UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
   check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
 }
@@ -374,6 +386,8 @@ SCANNER_FAILURE_TEST(function_list_growth, "def a def b def c def d def e def f"
 /* Three initial allocations and the token buffer for the first line. */
 SCANNER_FAILURE_TEST(indent_item_allocation, "x\n y", test_fail_malloc_after,
                      SCANNER_INITIAL_ALLOCS + 1, "Failed to push indent level")
+SCANNER_FAILURE_TEST(indent_stack_inspection, "\n1", test_fail_stack_peek_after,
+                     0, "Failed to inspect indentation stack")
 SCANNER_FAILURE_TEST(indent_stack_growth,
                      "x\n x\n  x\n   x\n    x\n     x\n      x\n       x\n        x\n         x\n          x",
                      test_fail_realloc_after, 0, "Failed to push indent level")
@@ -868,6 +882,20 @@ UTEST(scanner, brackets_do_not_create_logical_indentation) {
 
 REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
 REJECT_TEST(brackets_invalid_closing_bracket_indentation, "def f\n (\n  value\n  )\n x")
+
+UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
+  const char* sources[] = {
+      "x\n    y\n  z",          /* Between the base and the first block. */
+      "x\n  y\n      z\n    w", /* Between two open nested blocks. */
+  };
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    check_scanner_failure(utest_result, sources[i], NULL, 0,
+                          "Lexical error: Invalid indentation level\n");
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
 
 UTEST(scanner, nested_indentation_widths_need_not_match) {
   CHECK_TEXT("def f\n x\n   y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),

@@ -176,11 +176,6 @@ Token get_next_token(EOLFlag eol_flag) {
     }
   }
 
-  if (pending_indents > 0) {
-    pending_indents--;
-    return create_token(TOKEN_INDENT, current_line, current_horizontal_pos);
-  }
-
   if (pending_dedents > 0) {
     pending_dedents--;
     return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
