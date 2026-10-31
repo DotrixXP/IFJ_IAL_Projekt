@@ -1,8 +1,10 @@
 #include "utils.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "scanner.h"
+
+#include "types.h"
 
 void terminate(ErrorType error_type, const char* message) {
   switch (error_type) {

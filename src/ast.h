@@ -11,7 +11,6 @@
 #include <stdint.h>
 
 #include "arena.h"
-#include "scanner.h"
 #include "types.h"
 
 typedef enum {
