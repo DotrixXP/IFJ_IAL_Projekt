@@ -7,7 +7,7 @@
 #ifndef UTILS_H
 #define UTILS_H
 
-#include "scanner.h"
+#include "types.h"
 
 typedef enum {
   ERRROR_LEXICAL,

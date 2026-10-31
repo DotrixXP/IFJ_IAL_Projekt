@@ -12,7 +12,6 @@
 #include <stdio.h>
 
 #include "arena.h"
-#include "scanner.h"
 #include "types.h"
 
 bool ast_init(Ast* ast, size_t size) {
