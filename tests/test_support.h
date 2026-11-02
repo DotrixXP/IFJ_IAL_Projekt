@@ -12,6 +12,7 @@
 
 /* Fail exactly one call after the requested number of successful calls.
  * Each failure automatically disarms itself before control returns to tests. */
+/* Covers malloc and calloc, including compiler-generated calloc calls. */
 void test_fail_malloc_after(size_t successful_calls);
 void test_fail_realloc_after(size_t successful_calls);
 void test_fail_append_after(size_t successful_calls);

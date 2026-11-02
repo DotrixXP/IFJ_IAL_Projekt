@@ -24,7 +24,7 @@ static Failure realloc_failure;
 static Failure append_failure;
 static Failure stack_peek_failure;
 
-enum { TRACKED_ALLOCATION_LIMIT = 256 };
+enum { TRACKED_ALLOCATION_LIMIT = 512 };
 static void* tracked_allocations[TRACKED_ALLOCATION_LIMIT];
 static size_t tracked_count;
 static bool tracking_enabled;
@@ -104,6 +104,7 @@ void test_reset_failures(void) {
 }
 
 void* __real_malloc(size_t size);
+void* __real_calloc(size_t count, size_t size);
 void* __real_realloc(void* pointer, size_t size);
 void __real_free(void* pointer);
 int32_t __real_string_append(DynamicString* value, const char* text);
@@ -111,6 +112,13 @@ bool __real_stack_peek(const Stack* stack, StackItem* item);
 
 void* __wrap_malloc(size_t size) {
   void* pointer = should_fail(&malloc_failure) ? NULL : __real_malloc(size);
+  track_allocation(pointer);
+  return pointer;
+}
+
+void* __wrap_calloc(size_t count, size_t size) {
+  void* pointer =
+      should_fail(&malloc_failure) ? NULL : __real_calloc(count, size);
   track_allocation(pointer);
   return pointer;
 }
