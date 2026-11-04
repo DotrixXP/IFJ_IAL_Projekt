@@ -8,7 +8,9 @@
 #include "test_support.h"
 
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <unistd.h>
 
 #include "dynamic_string.h"
@@ -23,6 +25,7 @@ static Failure malloc_failure;
 static Failure realloc_failure;
 static Failure append_failure;
 static Failure stack_peek_failure;
+static Failure snprintf_failure;
 
 enum { TRACKED_ALLOCATION_LIMIT = 512 };
 static void* tracked_allocations[TRACKED_ALLOCATION_LIMIT];
@@ -96,11 +99,16 @@ void test_fail_stack_peek_after(size_t successful_calls) {
   stack_peek_failure = (Failure){true, successful_calls};
 }
 
+void test_fail_snprintf_after(size_t successful_calls) {
+  snprintf_failure = (Failure){true, successful_calls};
+}
+
 void test_reset_failures(void) {
   malloc_failure = (Failure){0};
   realloc_failure = (Failure){0};
   append_failure = (Failure){0};
   stack_peek_failure = (Failure){0};
+  snprintf_failure = (Failure){0};
 }
 
 void* __real_malloc(size_t size);
@@ -155,6 +163,17 @@ int32_t __wrap_string_append(DynamicString* value, const char* text) {
 
 bool __wrap_stack_peek(const Stack* stack, StackItem* item) {
   return should_fail(&stack_peek_failure) ? false : __real_stack_peek(stack, item);
+}
+
+int __wrap_snprintf(char* buffer, size_t size, const char* format, ...) {
+  if (should_fail(&snprintf_failure)) {
+    return -1;
+  }
+  va_list args;
+  va_start(args, format);
+  int result = vsnprintf(buffer, size, format, args);
+  va_end(args);
+  return result;
 }
 
 void test_child_exit(int status) {

@@ -56,7 +56,8 @@ def main():
     subprocess.run([
         *compiler, "--coverage", *map(str, objects), "-lm",
         "-Wl,--wrap=malloc", "-Wl,--wrap=calloc", "-Wl,--wrap=realloc", "-Wl,--wrap=free",
-        "-Wl,--wrap=string_append", "-Wl,--wrap=stack_peek", "-o", str(runner),
+        "-Wl,--wrap=string_append", "-Wl,--wrap=stack_peek",
+        "-Wl,--wrap=snprintf", "-o", str(runner),
     ], check=True, cwd=root)
     result = subprocess.run([str(runner)], cwd=root, capture_output=True,
                             text=True, timeout=120)

@@ -119,7 +119,7 @@ static void process_line_indentation(void) {
     terminate(INTERNAL_ERROR, "Failed to inspect indentation stack");
   }
 
-  int64_t top_indent_level = top_item.data;
+  int64_t top_indent_level = top_item.type.int_value;
 
   if (bracket_depth > 0) {
     if (line_starts_with_closing_bracket) {
@@ -135,7 +135,7 @@ static void process_line_indentation(void) {
   }
 
   if (current_indent_level > top_indent_level) {
-    StackItem* item = create_stack_item(current_indent_level);
+    StackItem* item = create_int_stack_item(current_indent_level);
     if (item == NULL || !stack_push(indent_stack, item)) {
       destroy_stack_item(item);
       terminate(INTERNAL_ERROR, "Failed to push indent level");
@@ -147,13 +147,13 @@ static void process_line_indentation(void) {
 
   if (current_indent_level < top_indent_level) {
     while (stack_peek(indent_stack, &top_item) &&
-           top_item.data > current_indent_level) {
+           top_item.type.int_value > current_indent_level) {
       stack_pop(indent_stack);
       pending_dedents++;
     }
 
     if (!stack_peek(indent_stack, &top_item) ||
-        top_item.data != current_indent_level) {
+        top_item.type.int_value != current_indent_level) {
       terminate(ERRROR_LEXICAL, "Invalid indentation level");
     }
   }
@@ -170,7 +170,7 @@ Token get_next_token(EOLFlag eol_flag) {
     if (indent_stack == NULL) {
       terminate(INTERNAL_ERROR, "Failed to initialize indent stack");
     }
-    bool success = stack_push(indent_stack, create_stack_item(0));
+    bool success = stack_push(indent_stack, create_int_stack_item(0));
     if (!success) {
       terminate(INTERNAL_ERROR, "Failed to push initial indent level");
     }

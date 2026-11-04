@@ -412,6 +412,7 @@ AstNode* ast_create_program(Ast* ast, AstList* body);
  * failed
  */
 bool ast_list_append(Ast* ast, AstList* list, AstNode* node);
+
 /**
  * @brief Prints given tree to the stderr.
  *
