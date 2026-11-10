@@ -55,6 +55,8 @@ static size_t bracket_depth = 0;
 static int64_t bracket_base_indent = 0;
 static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
+static bool suppress_empty_eol = false;
+static bool line_has_content = false;
 
 FunctionList* scanner_get_function_list(void) { return function_list; }
 
@@ -187,6 +189,13 @@ Token get_next_token(EOLFlag eol_flag) {
     switch (state) {
       case STATE_START:
         if (character == EOF) {
+          if (parenthesis_depth == 0 && line_has_content) {
+            line_has_content = false;
+            suppress_empty_eol = true;
+            return create_token(TOKEN_EOL, current_line,
+                                current_horizontal_pos);
+          }
+
           StackItem top_item;
           bool success = stack_peek(indent_stack, &top_item);
 
@@ -232,17 +241,19 @@ Token get_next_token(EOLFlag eol_flag) {
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
+          line_has_content = false;
 
           if (parenthesis_depth > 0) {
-            if (bracket_base_indent > 0) {
-              return create_token(TOKEN_EOL, current_line - 1,
-                                  comment_horizontal_pos);
-            }
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
           }
 
+          if (suppress_empty_eol) {
+            continue;
+          }
+
+          suppress_empty_eol = true;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
@@ -253,6 +264,8 @@ Token get_next_token(EOLFlag eol_flag) {
 
         check_tab_flag();
         at_line_start = false;
+        suppress_empty_eol = false;
+        line_has_content = true;
 
         if (!line_layout_processed && character != '/') {
           process_line_indentation();
@@ -581,6 +594,7 @@ Token get_next_token(EOLFlag eol_flag) {
         if (character == EOF) {
           if (block_comment_has_newline && parenthesis_depth == 0) {
             block_comment_has_newline = false;
+            line_has_content = false;
             return create_token(TOKEN_EOL, current_line,
                                 current_horizontal_pos);
           }
@@ -599,20 +613,26 @@ Token get_next_token(EOLFlag eol_flag) {
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
+          line_has_content = false;
           if (parenthesis_depth > 0) {
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
           }
+          suppress_empty_eol = true;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
         continue;
       case STATE_SLASH:
         if (character == '/') {
+          suppress_empty_eol = false;
+          line_has_content = true;
           state = STATE_LINE_COMMENT;
           continue;
         } else if (character == '*') {
+          suppress_empty_eol = false;
+          line_has_content = true;
           block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
           continue;
@@ -730,15 +750,19 @@ Token get_next_token(EOLFlag eol_flag) {
           current_line++;
           current_horizontal_pos = 0;
           block_comment_has_newline = false;
+          line_has_content = false;
           if (parenthesis_depth > 0) {
             state = STATE_START;
             continue;
           }
+          suppress_empty_eol = true;
           return token;
         }
 
         if (character == EOF) {
           block_comment_has_newline = false;
+          line_has_content = false;
+          suppress_empty_eol = true;
           return create_token(parenthesis_depth == 0 ? TOKEN_EOL : TOKEN_EOF,
                               current_line, current_horizontal_pos);
         }

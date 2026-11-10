@@ -73,6 +73,12 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
   for (size_t i = 0; i < count; ++i) {
     Token actual = get_next_token(expected[i].override_eol_flag
                                       ? expected[i].eol_flag : eol_flag);
+    if (expected[i].type == TOKEN_EOF && actual.type == TOKEN_EOL) {
+      ASSERT_EQ(TOKEN_EOL, actual.type);
+      release_token(actual);
+      actual = get_next_token(EOL_OPTIONAL);
+    }
+
     if (actual.type != expected[i].type) {
       fprintf(stderr, "Token %zu at %zu:%zu: expected type %d, got %d\n",
               i, actual.line, actual.horizontal_pos, (int)expected[i].type,
@@ -113,6 +119,11 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
   }
 
   Token end = get_next_token(EOL_OPTIONAL);
+  if (end.type == TOKEN_EOL) {
+    ASSERT_EQ(TOKEN_EOL, end.type);
+    release_token(end);
+    end = get_next_token(EOL_OPTIONAL);
+  }
   release_token(end);
   ASSERT_EQ(TOKEN_EOF, end.type);
 }
@@ -385,6 +396,14 @@ UTEST(scanner, eol_flag_can_change_between_calls) {
              F(EOL, EOL_REQUIRED), ID("next"));
 }
 
+UTEST(scanner, suppresses_eol_inside_indented_parentheses) {
+  CHECK_TEXT("  (\n    1\n  )\n", K(LPAREN), I(1), K(RPAREN), K(EOL));
+}
+
+UTEST(scanner, coalesces_empty_lines_into_one_eol) {
+  CHECK_TEXT("\n  \n\n42\n\n\nnext", K(EOL), I(42), K(EOL), ID("next"));
+}
+
 UTEST(scanner, eol_required_accepts_a_trailing_line_comment) {
   CHECK_TEXT_WITH_EOL(EOL_REQUIRED, " // comment\n", K(EOL));
 }
@@ -478,12 +497,12 @@ UTEST(scanner, empty_input_and_repeated_eof) {
 }
 
 UTEST(scanner, spaces_and_blank_lines) {
-  CHECK_TEXT("  \n\n   ", P(EOL, 1, 3), P(EOL, 2, 1), P(EOF, 3, 3));
+  CHECK_TEXT("  \n\n   ", P(EOL, 1, 3), P(EOF, 3, 3));
 }
 
 UTEST(scanner, tab_only_lines_are_valid_whitespace) {
-  CHECK_TEXT("\t\t\n  \t \n1\n\t\n2", P(EOL, 1, 3), P(EOL, 2, 5),
-             I(1), P(EOL, 3, 2), P(EOL, 4, 2), I(2));
+  CHECK_TEXT("\t\t\n  \t \n1\n\t\n2", P(EOL, 1, 3), I(1), P(EOL, 3, 2),
+             I(2));
 }
 
 UTEST(scanner, operators_and_punctuation) {
@@ -706,7 +725,7 @@ UTEST(scanner, newline_after_multiline_comment_does_not_duplicate_eol) {
 }
 
 UTEST(scanner, blank_line_after_multiline_comment_keeps_its_eol) {
-  CHECK_TEXT("1/* first\nlast */\n\n2", I(1), K(EOL), K(EOL), PI(2, 4, 1));
+  CHECK_TEXT("1/* first\nlast */\n\n2", I(1), K(EOL), PI(2, 4, 1));
 }
 
 UTEST(scanner, nested_multiline_comment_emits_one_eol) {
@@ -746,7 +765,7 @@ UTEST(scanner, nested_parentheses_keep_newlines_suppressed) {
 
 UTEST(scanner, blank_lines_inside_parentheses_are_ignored) {
   CHECK_TEXT("(1,\n\n 2)\n\n3", K(LPAREN), I(1), K(COMMA), I(2),
-             K(RPAREN), K(EOL), K(EOL), I(3));
+             K(RPAREN), K(EOL), I(3));
 }
 
 UTEST(scanner, line_comment_newline_inside_parentheses_is_ignored) {
@@ -801,7 +820,7 @@ UTEST(scanner, indentation_before_literals_preserves_positions) {
 
 UTEST(scanner, indentation_before_string_literal) {
   CHECK_TEXT("def f\n \"value\"", K(KW_DEF), ID("f"), K(EOL),
-             K(INDENT), S("value"), K(DEDENT));
+             K(INDENT), S("value"), K(EOL), K(DEDENT));
 }
 
 UTEST(scanner, dedent_precedes_parenthesized_expression) {
@@ -812,7 +831,7 @@ UTEST(scanner, dedent_precedes_parenthesized_expression) {
 
 UTEST(scanner, indentation_before_unary_expression) {
   CHECK_TEXT("def f\n -1", K(KW_DEF), ID("f"), K(EOL),
-             K(INDENT), K(MINUS), I(1), K(DEDENT));
+             K(INDENT), K(MINUS), I(1), K(EOL), K(DEDENT));
 }
 
 UTEST(scanner, indentation_tokens_follow_one_space_levels) {
@@ -825,18 +844,19 @@ UTEST(scanner, indentation_tokens_follow_one_space_levels) {
 UTEST(scanner, comment_only_lines_do_not_change_indentation) {
   CHECK_TEXT("def f\n x\n// comment\n// another comment\n y",
              K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), K(EOL),
-             K(EOL), ID("y"), K(DEDENT));
+             K(EOL), ID("y"), K(EOL), K(DEDENT));
 }
 
 UTEST(scanner, eof_emits_one_dedent_per_open_level) {
   CHECK_TEXT("def f\n x\n  y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
-             ID("x"), K(EOL), K(INDENT), ID("y"), K(DEDENT), K(DEDENT),
-             K(EOF));
+             ID("x"), K(EOL), K(INDENT), ID("y"), K(EOL), K(DEDENT),
+             K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, same_indent_does_not_emit_layout_tokens) {
   CHECK_TEXT("def f\n x\n y\n z", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
-             ID("x"), K(EOL), ID("y"), K(EOL), ID("z"), K(DEDENT), K(EOF));
+             ID("x"), K(EOL), ID("y"), K(EOL), ID("z"), K(EOL), K(DEDENT),
+             K(EOF));
 }
 
 UTEST(scanner, dedent_closes_only_the_open_nested_levels) {
@@ -849,32 +869,32 @@ UTEST(scanner, dedent_closes_only_the_open_nested_levels) {
 UTEST(scanner, blank_and_comment_lines_are_layout_neutral) {
   CHECK_TEXT("def f\n x\n   \n  // comment\n y\n\n z",
              K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL),
-             K(EOL), K(EOL), ID("y"), K(EOL), K(EOL), ID("z"), K(DEDENT),
+             K(EOL), ID("y"), K(EOL), ID("z"), K(EOL), K(DEDENT),
              K(EOF));
 }
 
 UTEST(scanner, inline_comments_do_not_change_following_indentation) {
   CHECK_TEXT("def f\n x // comment\n y",
              K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), ID("y"),
-             K(DEDENT), K(EOF));
+             K(EOL), K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, line_comment_at_eof_flushes_dedents) {
   CHECK_TEXT("def f\n x // comment",
-             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(DEDENT),
-             K(EOF));
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL),
+             K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, block_comment_only_lines_are_layout_neutral) {
   CHECK_TEXT("def f\n x\n  /* comment */\n y",
              K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL), K(EOL),
-             ID("y"), K(DEDENT), K(EOF));
+             ID("y"), K(EOL), K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, block_comment_before_code_preserves_indentation) {
   CHECK_TEXT("def f\n /* comment */ x",
-             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(DEDENT),
-             K(EOF));
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), ID("x"), K(EOL),
+             K(DEDENT), K(EOF));
 }
 
 UTEST(scanner, token_positions_after_lookahead_and_newline) {
@@ -950,15 +970,15 @@ UTEST(scanner_rejects, tab_before_every_token_kind) {
 
 UTEST(scanner, indentation_can_increase_by_multiple_spaces) {
   CHECK_TEXT("def f\n  x", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
-             ID("x"), K(DEDENT));
+             ID("x"), K(EOL), K(DEDENT));
 }
 
 UTEST(scanner, brackets_do_not_create_logical_indentation) {
   /* The opening parenthesis starts the body; only subsequent lines inside
    * the parentheses are exempt from layout changes. */
   CHECK_TEXT("def f\n (\n  value\n )",
-             K(KW_DEF), ID("f"), K(EOL), K(INDENT), K(LPAREN), K(EOL),
-             ID("value"), K(EOL), K(RPAREN), K(DEDENT), K(EOF));
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT), K(LPAREN),
+             ID("value"), K(RPAREN), K(EOL), K(DEDENT), K(EOF));
 }
 
 REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
@@ -980,13 +1000,14 @@ UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
 
 UTEST(scanner, nested_indentation_widths_need_not_match) {
   CHECK_TEXT("def f\n x\n   y", K(KW_DEF), ID("f"), K(EOL), K(INDENT),
-             ID("x"), K(EOL), K(INDENT), ID("y"), K(DEDENT), K(DEDENT));
+             ID("x"), K(EOL), K(INDENT), ID("y"), K(EOL), K(DEDENT),
+             K(DEDENT));
 }
 
 UTEST(scanner, eof_dedent_count_depends_on_blocks_instead_of_spaces) {
   CHECK_TEXT("def f\n   x\n       y", K(KW_DEF), ID("f"), K(EOL),
              K(INDENT), ID("x"), K(EOL), K(INDENT), ID("y"),
-             K(DEDENT), K(DEDENT), K(EOF));
+             K(EOL), K(DEDENT), K(DEDENT), K(EOF));
 }
 
 UTEST(scanner_rejects, double_literal_overflow) {
@@ -1016,7 +1037,7 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
   /* Keep the real two-space fixture. Blank and comment-only lines emit EOL
    * but do not close blocks; each actual block emits one INDENT/DEDENT pair. */
   const ExpectedToken expected[] = {
-      K(EOL), K(KW_IMPORT), ID("ifj26"), K(DOT), K(MULTIPLY), K(EOL), K(EOL),
+      K(EOL), K(KW_IMPORT), ID("ifj26"), K(DOT), K(MULTIPLY), K(EOL),
       K(KW_DEF), ID("factorialIterative"), K(LPAREN), ID("n"), K(COLON),
       K(KW_INT), K(RPAREN), K(COLON), K(KW_INT), K(ASSIGN), K(EOL),
       K(INDENT), K(KW_VAR), ID("result"), K(ASSIGN), I(1), K(EOL),
@@ -1024,7 +1045,7 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
       K(KW_WHILE), ID("i"), K(LTE), ID("n"), K(KW_DO), K(EOL),
       K(INDENT), ID("result"), K(ASSIGN), ID("result"), K(MULTIPLY), ID("i"), K(EOL),
       ID("i"), K(ASSIGN), ID("i"), K(PLUS), I(1), K(EOL),
-      K(DEDENT), ID("result"), K(EOL), K(EOL),
+      K(DEDENT), ID("result"), K(EOL),
       K(DEDENT), K(KW_DEF), ID("factorialRecursive"), K(LPAREN), ID("n"), K(COLON),
       K(KW_INT), K(RPAREN), K(COLON), K(KW_INT), K(ASSIGN), K(EOL),
       K(INDENT), K(KW_IF), ID("n"), K(LTE), I(1), K(KW_THEN), K(EOL),
@@ -1032,7 +1053,7 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
       K(INDENT), K(KW_VAL), ID("previous"), K(ASSIGN), ID("n"), K(MINUS), I(1), K(EOL),
       K(KW_VAL), ID("smaller"), K(ASSIGN), ID("factorialRecursive"),
       K(LPAREN), ID("previous"), K(RPAREN), K(EOL),
-      K(KW_RETURN), ID("n"), K(MULTIPLY), ID("smaller"), K(EOL), K(EOL),
+      K(KW_RETURN), ID("n"), K(MULTIPLY), ID("smaller"), K(EOL),
       K(DEDENT), K(DEDENT), K(AT_MAIN), K(KW_DEF), ID("factorialExample"),
       K(LPAREN), K(RPAREN), K(COLON), K(KW_UNIT), K(ASSIGN), K(EOL),
       K(INDENT), K(KW_VAL), ID("n"), K(ASSIGN), ID("readInt"), K(LPAREN),
