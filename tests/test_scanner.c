@@ -608,7 +608,7 @@ UTEST(scanner, newlines_around_parenthesized_value_preserve_positions) {
 }
 
 UTEST(scanner, nested_parentheses_keep_newlines_suppressed) {
-  CHECK_TEXT("(1,\n (2,\n 3),\n 4)\n5",
+  CHECK_TEXT("(1,\n (2,\n  3),\n 4)\n5",
              K(LPAREN), I(1), K(COMMA), K(LPAREN), I(2), K(COMMA), I(3),
              K(RPAREN), K(COMMA), I(4), K(RPAREN), K(EOL), I(5));
 }
@@ -652,7 +652,7 @@ UTEST(scanner, multiline_comment_at_eof_inside_parentheses_has_no_eol) {
 }
 
 UTEST(scanner, parentheses_in_strings_and_comments_do_not_change_depth) {
-  CHECK_TEXT("\"(\"/* ( */\n(\")\",/* ) */\n1)\n2",
+  CHECK_TEXT("\"(\"/* ( */\n(\")\",/* ) */\n  1)\n2",
              S("("), K(EOL), K(LPAREN), S(")"), K(COMMA), I(1),
              K(RPAREN), K(EOL), I(2));
 }
@@ -833,6 +833,22 @@ UTEST(scanner, brackets_do_not_create_logical_indentation) {
 
 REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
 REJECT_TEST(brackets_invalid_closing_bracket_indentation, "def f\n (\n  value\n  )\n x")
+REJECT_TEST(brackets_require_indentation_at_zero, "def foo(\na,\n)")
+REJECT_TEST(trailing_comma_must_be_on_previous_line, "def foo(a,)")
+REJECT_TEST(trailing_comma_with_indented_closing_bracket,
+            "def foo(\n    a,\n   )")
+REJECT_TEST(nested_bracket_contents_need_nested_indentation,
+            "def foo(\n    bar(\n    value\n    ),\n)")
+
+UTEST(scanner, multiline_trailing_comma_is_valid) {
+  CHECK_TEXT("def foo(\n    a,\n)",
+             K(KW_DEF), ID("foo"), K(LPAREN), ID("a"), K(COMMA), K(RPAREN));
+}
+
+UTEST(scanner, multiline_trailing_comma_allows_comments_and_whitespace) {
+  CHECK_TEXT("def foo(\n    a, /* comment */\n)",
+             K(KW_DEF), ID("foo"), K(LPAREN), ID("a"), K(COMMA), K(RPAREN));
+}
 
 UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
   const char* sources[] = {

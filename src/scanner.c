@@ -48,11 +48,13 @@ static bool line_layout_processed = true;  // skips first line indentation check
 static bool line_starts_with_closing_bracket = false;
 
 static Stack* indent_stack = NULL;
+static Stack* bracket_indent_stack = NULL;
 static int64_t current_indent_level = 0;
 static size_t pending_dedents = 0;
 static size_t pending_indents = 0;
 static size_t parenthesis_depth = 0;
-static int64_t bracket_base_indent = 0;
+static bool trailing_comma = false;
+static size_t trailing_comma_line = 0;
 static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
 static bool suppress_empty_eol = false;
@@ -64,6 +66,10 @@ void scanner_free_stack(void) {
   if (indent_stack != NULL) {
     stack_destroy(indent_stack);
     indent_stack = NULL;
+  }
+  if (bracket_indent_stack != NULL) {
+    stack_destroy(bracket_indent_stack);
+    bracket_indent_stack = NULL;
   }
 }
 
@@ -124,12 +130,16 @@ static void process_line_indentation(void) {
   int64_t top_indent_level = top_item.data;
 
   if (parenthesis_depth > 0) {
+    StackItem bracket_base;
+    if (!stack_peek(bracket_indent_stack, &bracket_base)) {
+      terminate(INTERNAL_ERROR, "Failed to inspect bracket indentation stack");
+    }
+
     if (line_starts_with_closing_bracket) {
-      if (current_indent_level != bracket_base_indent) {
+      if (current_indent_level != bracket_base.data) {
         terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
       }
-    } else if (bracket_base_indent > 0 &&
-               current_indent_level <= bracket_base_indent) {
+    } else if (current_indent_level <= bracket_base.data) {
       terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
     }
 
@@ -278,46 +288,74 @@ Token get_next_token(void) {
         }
 
         if (character == '+') {
+          trailing_comma = false;
           return create_token(TOKEN_PLUS, current_line, current_horizontal_pos);
         }
         if (character == '-') {
+          trailing_comma = false;
           return create_token(TOKEN_MINUS, current_line,
                               current_horizontal_pos);
         }
         if (character == '*') {
+          trailing_comma = false;
           return create_token(TOKEN_MULTIPLY, current_line,
                               current_horizontal_pos);
         }
         if (character == '(') {
-          if (parenthesis_depth == 0) {
-            bracket_base_indent = current_indent_level;
+          trailing_comma = false;
+          if (bracket_indent_stack == NULL) {
+            bracket_indent_stack = stack_init();
+            if (bracket_indent_stack == NULL) {
+              terminate(INTERNAL_ERROR,
+                        "Failed to initialize bracket indentation stack");
+            }
           }
 
+          StackItem* item = create_stack_item(current_indent_level);
+          if (item == NULL || !stack_push(bracket_indent_stack, item)) {
+            destroy_stack_item(item);
+            terminate(INTERNAL_ERROR,
+                      "Failed to push bracket indentation level");
+          }
           parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
 
                               current_horizontal_pos);
         }
         if (character == ')') {
+          if (trailing_comma && trailing_comma_line == current_line) {
+            terminate(ERRROR_LEXICAL,
+                      "Trailing comma must be followed by a newline");
+          }
+          trailing_comma = false;
           if (parenthesis_depth > 0) {
             parenthesis_depth--;
+            if (!stack_pop(bracket_indent_stack)) {
+              terminate(INTERNAL_ERROR,
+                        "Failed to pop bracket indentation level");
+            }
           }
           return create_token(TOKEN_RPAREN, current_line,
 
                               current_horizontal_pos);
         }
         if (character == ',') {
+          trailing_comma = true;
+          trailing_comma_line = current_line;
           return create_token(TOKEN_COMMA, current_line,
                               current_horizontal_pos);
         }
         if (character == '.') {
+          trailing_comma = false;
           return create_token(TOKEN_DOT, current_line, current_horizontal_pos);
         }
         if (character == ';') {
+          trailing_comma = false;
           return create_token(TOKEN_SEMICOLON, current_line,
                               current_horizontal_pos);
         }
         if (character == ':') {
+          trailing_comma = false;
           return create_token(TOKEN_COLON, current_line,
                               current_horizontal_pos);
         }
@@ -327,11 +365,13 @@ Token get_next_token(void) {
         }
 
         if (character == '=') {
+          trailing_comma = false;
           state = STATE_ASSIGN;
           continue;
         }
 
         if (isdigit(character)) {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
             terminate(INTERNAL_ERROR,
                       "Failed to allocate memory for token buffer");
@@ -344,6 +384,7 @@ Token get_next_token(void) {
         }
 
         if (isalpha(character) || character == '_') {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
             terminate(INTERNAL_ERROR,
                       "Failed to allocate memory for token buffer");
@@ -359,6 +400,7 @@ Token get_next_token(void) {
         }
 
         if (character == '"') {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
             terminate(INTERNAL_ERROR,
                       "Failed to allocate memory for token buffer");
@@ -368,21 +410,25 @@ Token get_next_token(void) {
         }
 
         if (character == '<') {
+          trailing_comma = false;
           state = STATE_LESS;
           continue;
         }
 
         if (character == '>') {
+          trailing_comma = false;
           state = STATE_GREATER;
           continue;
         }
 
         if (character == '@') {
+          trailing_comma = false;
           state = STATE_MAIN;
           continue;
         }
 
         if (character == '!') {
+          trailing_comma = false;
           char next_character = read_character();
           if (next_character == '=') {
             return create_token(TOKEN_NEQ, current_line,
@@ -620,6 +666,7 @@ Token get_next_token(void) {
           state = STATE_BLOCK_COMMENT;
           continue;
         } else {
+          trailing_comma = false;
           if (block_comment_has_newline) {
             fprintf(stderr, "Unexpected token after multiline comment\n");
             exit(2);
