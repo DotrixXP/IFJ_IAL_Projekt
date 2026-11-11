@@ -51,7 +51,7 @@ static Stack* indent_stack = NULL;
 static int64_t current_indent_level = 0;
 static size_t pending_dedents = 0;
 static size_t pending_indents = 0;
-static size_t bracket_depth = 0;
+static size_t parenthesis_depth = 0;
 static int64_t bracket_base_indent = 0;
 static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
@@ -123,7 +123,7 @@ static void process_line_indentation(void) {
 
   int64_t top_indent_level = top_item.data;
 
-  if (bracket_depth > 0) {
+  if (parenthesis_depth > 0) {
     if (line_starts_with_closing_bracket) {
       if (current_indent_level != bracket_base_indent) {
         terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
@@ -161,11 +161,9 @@ static void process_line_indentation(void) {
   }
 }
 
-Token get_next_token(EOLFlag eol_flag) {
+Token get_next_token(void) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
-
-  static size_t parenthesis_depth = 0;
 
   if (indent_stack == NULL) {
     indent_stack = stack_init();
@@ -226,15 +224,8 @@ Token get_next_token(EOLFlag eol_flag) {
           continue;
         }
 
-        if (eol_flag == EOL_REQUIRED && character != '\n' && character != '/') {
-          terminate(ERRROR_LEXICAL, "Expected end of line");
-        }
-
         // Specific tokens
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
           current_line++;
           int comment_horizontal_pos = 0;
           comment_horizontal_pos = current_horizontal_pos;
@@ -298,25 +289,21 @@ Token get_next_token(EOLFlag eol_flag) {
                               current_horizontal_pos);
         }
         if (character == '(') {
-          if (bracket_depth == 0) {
+          if (parenthesis_depth == 0) {
             bracket_base_indent = current_indent_level;
           }
 
-          bracket_depth++;
           parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
-                             
+
                               current_horizontal_pos);
         }
         if (character == ')') {
-          if (bracket_depth > 0) {
-            bracket_depth--;
-          }
           if (parenthesis_depth > 0) {
             parenthesis_depth--;
           }
           return create_token(TOKEN_RPAREN, current_line,
-                             
+
                               current_horizontal_pos);
         }
         if (character == ',') {
@@ -603,10 +590,6 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
-
           current_line++;
           int comment_horizontal_pos = 0;
           comment_horizontal_pos = current_horizontal_pos;
@@ -636,8 +619,6 @@ Token get_next_token(EOLFlag eol_flag) {
           block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
           continue;
-        } else if (eol_flag == EOL_REQUIRED) {
-          terminate(ERRROR_LEXICAL, "Expected end of line");
         } else {
           if (block_comment_has_newline) {
             fprintf(stderr, "Unexpected token after multiline comment\n");
@@ -729,9 +710,6 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
           current_line++;
           current_horizontal_pos = 0;
           block_comment_has_newline = true;

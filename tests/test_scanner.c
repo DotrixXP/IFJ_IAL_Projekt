@@ -10,7 +10,6 @@
 #include <errno.h>
 #include <math.h>
 #include <signal.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,8 +30,6 @@ typedef struct {
   } value;
   size_t line;
   size_t column;
-  bool override_eol_flag;
-  EOLFlag eol_flag;
 } ExpectedToken;
 
 #define K(name) {.type = TOKEN_##name}
@@ -42,8 +39,6 @@ typedef struct {
 #define ID(text) {.type = TOKEN_IDENTIFIER, .value.str_value = (text)}
 #define P(name, row, col) \
   {.type = TOKEN_##name, .line = (row), .column = (col)}
-#define F(name, flag) \
-  {.type = TOKEN_##name, .override_eol_flag = true, .eol_flag = (flag)}
 #define PI(number, row, col)                                       \
   {.type = TOKEN_LIT_INT, .value.int_value = (number), .line = (row), \
    .column = (col)}
@@ -51,14 +46,7 @@ typedef struct {
 #define CHECK_TEXT(source, ...)                                \
   do {                                                        \
     const ExpectedToken expected[] = {__VA_ARGS__};            \
-    check_text_with_flag(utest_result, source, EOL_OPTIONAL,   \
-                         expected, COUNT(expected));            \
-  } while (0)
-#define CHECK_TEXT_WITH_EOL(flag, source, ...)                 \
-  do {                                                        \
-    const ExpectedToken expected[] = {__VA_ARGS__};            \
-    check_text_with_flag(utest_result, source, flag, expected, \
-                         COUNT(expected));                     \
+    check_text(utest_result, source, expected, COUNT(expected)); \
   } while (0)
 
 /* Identifier/string payloads are owned by the caller of get_next_token. */
@@ -69,14 +57,13 @@ static void release_token(Token token) {
 }
 
 static void check_tokens(int* utest_result, const ExpectedToken* expected,
-                         size_t count, EOLFlag eol_flag) {
+                         size_t count) {
   for (size_t i = 0; i < count; ++i) {
-    Token actual = get_next_token(expected[i].override_eol_flag
-                                      ? expected[i].eol_flag : eol_flag);
+    Token actual = get_next_token();
     if (expected[i].type == TOKEN_EOF && actual.type == TOKEN_EOL) {
       ASSERT_EQ(TOKEN_EOL, actual.type);
       release_token(actual);
-      actual = get_next_token(EOL_OPTIONAL);
+      actual = get_next_token();
     }
 
     if (actual.type != expected[i].type) {
@@ -118,21 +105,21 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
     }
   }
 
-  Token end = get_next_token(EOL_OPTIONAL);
+  Token end = get_next_token();
   if (end.type == TOKEN_EOL) {
     ASSERT_EQ(TOKEN_EOL, end.type);
     release_token(end);
-    end = get_next_token(EOL_OPTIONAL);
+    end = get_next_token();
   }
   release_token(end);
   ASSERT_EQ(TOKEN_EOF, end.type);
 }
 
-static void check_rejected_input(int* utest_result, EOLFlag eol_flag) {
+static void check_rejected_input(int* utest_result) {
   /* Check rejection only, without depending on diagnostic wording. The
    * scanner may return TOKEN_ERROR or terminate with EXIT_FAILURE. */
   for (size_t i = 0; i < 1024; ++i) {
-    Token token = get_next_token(eol_flag);
+    Token token = get_next_token();
     release_token(token);
     if (token.type == TOKEN_ERROR) {
       return;
@@ -146,7 +133,7 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
                         const ExpectedToken* expected, size_t count,
                         int expected_exit_code,
                         void (*arm_failure)(size_t), size_t successful_calls,
-                        EOLFlag eol_flag, const char* expected_diagnostic) {
+                        const char* expected_diagnostic) {
   /* fork isolates stdin, static line/column counters and block-comment state.
    * A stuck scanner or exit() must not stop the remaining tests. No scanner
    * calls are made in the parent, so every child starts in the initial state. */
@@ -173,9 +160,9 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
     }
     int child_result = UTEST_TEST_PASSED;
     if (expected_exit_code != 0) {
-      check_rejected_input(&child_result, eol_flag);
+      check_rejected_input(&child_result);
     } else {
-      check_tokens(&child_result, expected, count, eol_flag);
+      check_tokens(&child_result, expected, count);
     }
     scanner_free_function_list();
     scanner_free_function_list();
@@ -222,9 +209,8 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   EXPECT_EQ(expected_exit_code != 0 ? expected_exit_code : CHECKS_PASSED, code);
 }
 
-static void check_text_with_flag(int* utest_result, const char* source,
-                                 EOLFlag eol_flag,
-                                 const ExpectedToken* expected, size_t count) {
+static void check_text_input(int* utest_result, const char* source,
+                             const ExpectedToken* expected, size_t count) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
@@ -232,45 +218,13 @@ static void check_text_with_flag(int* utest_result, const char* source,
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
                              expected == NULL ? EXIT_FAILURE : 0, NULL, 0,
-                             eol_flag, NULL);
+                             NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
     *utest_result = UTEST_TEST_FAILURE;
   }
   fclose(input);
-}
-
-static void check_text_with_flags(int* utest_result, const char* source,
-                                  const EOLFlag* flags,
-                                  const ExpectedToken* expected, size_t count,
-                                  int expected_exit_code) {
-  size_t flag_count = 0;
-  while (flag_count < 3) {
-    EOLFlag flag = flags[flag_count];
-    if (flag < EOL_FORBIDDEN || flag > EOL_REQUIRED) {
-      break;
-    }
-
-    FILE* input = tmpfile();
-    ASSERT_NE(NULL, input);
-    size_t length = strlen(source);
-    size_t written = fwrite(source, 1, length, input);
-    if (written == length && fseek(input, 0, SEEK_SET) == 0) {
-      run_scanner_with_failure(utest_result, input, expected, count,
-                               expected_exit_code, NULL, 0, flag, NULL);
-    } else {
-      EXPECT_EQ(length, written);
-      EXPECT_EQ(0, ferror(input));
-      *utest_result = UTEST_TEST_FAILURE;
-    }
-    fclose(input);
-
-    if (*utest_result != UTEST_TEST_PASSED) {
-      return;
-    }
-    flag_count++;
-  }
 }
 
 static void check_text_with_exit_code(int* utest_result, const char* source,
@@ -282,7 +236,7 @@ static void check_text_with_exit_code(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
-                             expected_exit_code, NULL, 0, EOL_OPTIONAL, NULL);
+                             expected_exit_code, NULL, 0, NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -301,8 +255,7 @@ static void check_scanner_failure(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, NULL, 0, 1,
-                             arm_failure, successful_calls, EOL_OPTIONAL,
-                             expected_diagnostic);
+                             arm_failure, successful_calls, expected_diagnostic);
   } else {
     *utest_result = UTEST_TEST_FAILURE;
   }
@@ -311,89 +264,7 @@ static void check_scanner_failure(int* utest_result, const char* source,
 
 static void check_text(int* utest_result, const char* source,
                        const ExpectedToken* expected, size_t count) {
-  check_text_with_flag(utest_result, source, EOL_OPTIONAL, expected, count);
-}
-
-UTEST(scanner, eol_required_accepts_only_a_line_ending) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "  \n", P(EOL, 1, 3));
-}
-
-UTEST(scanner, eol_forbidden_accepts_tokens_without_a_line_ending) {
-  CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "  42", I(42));
-}
-
-UTEST(scanner, eol_required_rejects_a_non_empty_line) {
-  check_text_with_flag(utest_result, "42", EOL_REQUIRED, NULL, 0);
-}
-
-UTEST(scanner, eol_required_rejects_division) {
-  const char* sources[] = {"/42\n", "/\n", "/"};
-  const EOLFlag flags[] = {EOL_REQUIRED};
-  for (size_t i = 0; i < COUNT(sources); ++i) {
-    /* Reject the slash itself, even when its lookahead is a newline or EOF. */
-    check_text_with_flags(utest_result, sources[i], flags, NULL, 0, 1);
-    if (*utest_result != UTEST_TEST_PASSED) {
-      return;
-    }
-  }
-}
-
-UTEST(scanner, eol_required_rejects_division_left_by_token_lookahead) {
-  const EOLFlag flags[] = {EOL_REQUIRED};
-  const ExpectedToken expected[] = {I(42)};
-  check_text_with_flags(utest_result, "42/2\n", flags, expected,
-                        COUNT(expected), 1);
-}
-
-UTEST(scanner, eol_forbidden_rejects_a_line_ending) {
-  check_text_with_flag(utest_result, "\n", EOL_FORBIDDEN, NULL, 0);
-}
-
-UTEST(scanner, eol_required_accepts_a_line_comment_before_newline) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "  // comment\n", P(EOL, 1, 13));
-}
-
-UTEST(scanner, eol_required_accepts_a_block_comment_before_newline) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "/* comment */\n", P(EOL, 1, 14));
-}
-
-UTEST(scanner, eol_required_accepts_newlines_inside_a_block_comment) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, "/* first\nsecond*\nthird */\n",
-                      P(EOL, 3, 9));
-}
-
-UTEST(scanner, eol_required_rejects_a_token_after_a_block_comment) {
-  const EOLFlag flags[] = {EOL_REQUIRED};
-  check_text_with_flags(utest_result, "/* comment */42\n", flags, NULL, 0, 1);
-}
-
-UTEST(scanner, eol_forbidden_rejects_a_line_comment_newline) {
-  const EOLFlag flags[] = {EOL_FORBIDDEN};
-  check_text_with_flags(utest_result, "// comment\n", flags, NULL, 0, 1);
-}
-
-UTEST(scanner, eol_forbidden_rejects_a_block_comment_newline) {
-  const EOLFlag flags[] = {EOL_FORBIDDEN};
-  check_text_with_flags(utest_result, "/* comment\n*/", flags, NULL, 0, 1);
-}
-
-UTEST(scanner, eol_forbidden_rejects_a_block_comment_newline_after_star) {
-  const EOLFlag flags[] = {EOL_FORBIDDEN};
-  check_text_with_flags(utest_result, "/* comment*\n*/", flags, NULL, 0, 1);
-}
-
-UTEST(scanner, eol_forbidden_skips_inline_block_comments) {
-  CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "/* before */42/**/+/* after */7",
-                      PI(42, 1, 14), P(PLUS, 1, 19), PI(7, 1, 31));
-}
-
-UTEST(scanner, eol_forbidden_accepts_a_line_comment_ending_at_eof) {
-  CHECK_TEXT_WITH_EOL(EOL_FORBIDDEN, "// comment", P(EOF, 1, 10));
-}
-
-UTEST(scanner, eol_flag_can_change_between_calls) {
-  CHECK_TEXT("()\nnext", F(LPAREN, EOL_FORBIDDEN), F(RPAREN, EOL_FORBIDDEN),
-             F(EOL, EOL_REQUIRED), ID("next"));
+  check_text_input(utest_result, source, expected, count);
 }
 
 UTEST(scanner, suppresses_eol_inside_indented_parentheses) {
@@ -402,26 +273,6 @@ UTEST(scanner, suppresses_eol_inside_indented_parentheses) {
 
 UTEST(scanner, coalesces_empty_lines_into_one_eol) {
   CHECK_TEXT("\n  \n\n42\n\n\nnext", K(EOL), I(42), K(EOL), ID("next"));
-}
-
-UTEST(scanner, eol_required_accepts_a_trailing_line_comment) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, " // comment\n", K(EOL));
-}
-
-UTEST(scanner, eol_required_accepts_a_trailing_block_comment) {
-  CHECK_TEXT_WITH_EOL(EOL_REQUIRED, " /* comment */\n", K(EOL));
-}
-
-UTEST(scanner_rejects, eol_forbidden_in_line_comment) {
-  check_text_with_flag(utest_result, "// comment\n", EOL_FORBIDDEN, NULL, 0);
-}
-
-UTEST(scanner_rejects, eol_forbidden_in_block_comment) {
-  check_text_with_flag(utest_result, "/* comment\n */", EOL_FORBIDDEN, NULL, 0);
-}
-
-UTEST(scanner_rejects, eol_forbidden_after_star_in_block_comment) {
-  check_text_with_flag(utest_result, "/* comment*\n */", EOL_FORBIDDEN, NULL, 0);
 }
 
 /* Also inject failures of the string dependency at append sites that cannot
@@ -582,9 +433,8 @@ UTEST(scanner, numeric_literals_end_at_each_supported_delimiter) {
       ASSERT_GT(length, 0);
       ASSERT_LT((size_t)length, sizeof(source));
       ExpectedToken expected[] = {numbers[number], {.type = cases[i].token}};
-      check_text_with_flag(
-          utest_result, source, EOL_OPTIONAL, expected,
-          cases[i].token == TOKEN_EOF ? 1 : COUNT(expected));
+      check_text_input(utest_result, source, expected,
+                       cases[i].token == TOKEN_EOF ? 1 : COUNT(expected));
       if (*utest_result != UTEST_TEST_PASSED) {
         return;
       }
@@ -904,7 +754,7 @@ UTEST(scanner, token_positions_after_lookahead_and_newline) {
 
 #define REJECT_TEST(name, source)              \
   UTEST(scanner_rejects, name) {               \
-    check_text_with_flag(utest_result, source, EOL_OPTIONAL, NULL, 0); \
+    check_text_input(utest_result, source, NULL, 0); \
   }
 
 REJECT_TEST(tab_at_start_of_line, "\t1\n")
@@ -961,7 +811,7 @@ UTEST(scanner_rejects, tab_before_every_token_kind) {
     int length = snprintf(source, sizeof(source), "\t%s\n", token_starts[i]);
     ASSERT_GT(length, 0);
     ASSERT_LT((size_t)length, sizeof(source));
-    check_text_with_flag(utest_result, source, EOL_OPTIONAL, NULL, 0);
+    check_text_input(utest_result, source, NULL, 0);
     if (*utest_result != UTEST_TEST_PASSED) {
       return;
     }
@@ -1078,6 +928,6 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
   FILE* input = fopen("factorial.scala", "r");
   ASSERT_NE(NULL, input);
   run_scanner_with_failure(utest_result, input, expected, COUNT(expected),
-                           0, NULL, 0, EOL_OPTIONAL, NULL);
+                           0, NULL, 0, NULL);
   fclose(input);
 }
