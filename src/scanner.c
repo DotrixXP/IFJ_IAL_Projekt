@@ -44,12 +44,16 @@ static bool expecting_func_identifier = false;
 
 static bool tab_flag = false;
 static bool at_line_start = true;
-static bool line_layout_processed = true;  // skips first line indentation check
+static bool line_layout_processed =
+    false;  // turned off at the start due to a inconsistent sending of INDENT
+            // token before import
+static bool first_token_seen = false;  // skips first line indentation check
 static bool line_starts_with_closing_bracket = false;
 
 static Stack* indent_stack = NULL;
 static Stack* bracket_indent_stack = NULL;
 static int64_t current_indent_level = 0;
+static int64_t logical_line_indent = 0;
 static size_t pending_dedents = 0;
 static size_t pending_indents = 0;
 static size_t parenthesis_depth = 0;
@@ -57,8 +61,7 @@ static bool trailing_comma = false;
 static size_t trailing_comma_line = 0;
 static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
-static bool suppress_empty_eol = false;
-static bool line_has_content = false;
+static bool suppress_empty_eol = true;
 
 FunctionList* scanner_get_function_list(void) { return function_list; }
 
@@ -130,16 +133,16 @@ static void process_line_indentation(void) {
   int64_t top_indent_level = top_item.data;
 
   if (parenthesis_depth > 0) {
-    StackItem bracket_base;
-    if (!stack_peek(bracket_indent_stack, &bracket_base)) {
-      terminate(INTERNAL_ERROR, "Failed to inspect bracket indentation stack");
-    }
-
     if (line_starts_with_closing_bracket) {
+      StackItem bracket_base;
+      if (!stack_peek(bracket_indent_stack, &bracket_base)) {
+        terminate(INTERNAL_ERROR,
+                  "Failed to inspect bracket indentation stack");
+      }
       if (current_indent_level != bracket_base.data) {
         terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
       }
-    } else if (current_indent_level <= bracket_base.data) {
+    } else if (current_indent_level <= logical_line_indent) {
       terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
     }
 
@@ -197,8 +200,7 @@ Token get_next_token(void) {
     switch (state) {
       case STATE_START:
         if (character == EOF) {
-          if (parenthesis_depth == 0 && line_has_content) {
-            line_has_content = false;
+          if (parenthesis_depth == 0 && !suppress_empty_eol) {
             suppress_empty_eol = true;
             return create_token(TOKEN_EOL, current_line,
                                 current_horizontal_pos);
@@ -232,6 +234,8 @@ Token get_next_token(void) {
         if (character == '\t' && at_line_start) {
           tab_flag = true;
           continue;
+        } else if (character == '\t') {
+          continue;
         }
 
         // Specific tokens
@@ -242,7 +246,6 @@ Token get_next_token(void) {
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
-          line_has_content = false;
 
           if (parenthesis_depth > 0) {
             state = STATE_START;
@@ -265,12 +268,17 @@ Token get_next_token(void) {
 
         check_tab_flag();
         at_line_start = false;
-        suppress_empty_eol = false;
-        line_has_content = true;
+        if (character != '/') {
+          suppress_empty_eol = false;
+        }
 
         if (!line_layout_processed && character != '/') {
-          process_line_indentation();
           line_layout_processed = true;
+          if (!first_token_seen) {  // indentation of prolog line is ignored
+            first_token_seen = true;
+          } else {
+            process_line_indentation();
+          }
 
           if (pending_indents > 0 || pending_dedents > 0) {
             unget_character(character);
@@ -317,6 +325,9 @@ Token get_next_token(void) {
             terminate(INTERNAL_ERROR,
                       "Failed to push bracket indentation level");
           }
+          if (parenthesis_depth == 0) {
+            logical_line_indent = current_indent_level;
+          }
           parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
 
@@ -330,10 +341,8 @@ Token get_next_token(void) {
           trailing_comma = false;
           if (parenthesis_depth > 0) {
             parenthesis_depth--;
-            if (!stack_pop(bracket_indent_stack)) {
-              terminate(INTERNAL_ERROR,
-                        "Failed to pop bracket indentation level");
-            }
+            stack_pop(bracket_indent_stack);  // Removed impossible crash check
+                                              // for stack_pop
           }
           return create_token(TOKEN_RPAREN, current_line,
 
@@ -521,7 +530,7 @@ Token get_next_token(void) {
             character == '/' || character == '(' || character == ')' ||
             character == ',' || character == ';' || character == ':' ||
             character == '=' || character == '<' || character == '>' ||
-            character == '!') {
+            character == '!' || character == '\t') {
           unget_character(character);
           Token token =
               create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
@@ -569,7 +578,7 @@ Token get_next_token(void) {
             character == '/' || character == '(' || character == ')' ||
             character == ',' || character == '.' || character == ';' ||
             character == ':' || character == '=' || character == '<' ||
-            character == '>' || character == '!') {
+            character == '>' || character == '!' || character == '\t') {
           unget_character(character);
           Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
                                      current_horizontal_pos);
@@ -625,27 +634,20 @@ Token get_next_token(void) {
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          if (block_comment_has_newline && parenthesis_depth == 0) {
-            block_comment_has_newline = false;
-            line_has_content = false;
-            return create_token(TOKEN_EOL, current_line,
-                                current_horizontal_pos);
-          }
+          block_comment_has_newline = false;
           state = STATE_START;
           continue;
         }
 
         if (character == '\n') {
           current_line++;
-          int comment_horizontal_pos = 0;
-          comment_horizontal_pos = current_horizontal_pos;
+          int comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
-          line_has_content = false;
-          if (parenthesis_depth > 0) {
-            state = STATE_START;
-            block_comment_has_newline = false;
+          block_comment_has_newline = false;
+          state = STATE_START;
+          if (parenthesis_depth > 0 || suppress_empty_eol) {
             continue;
           }
           suppress_empty_eol = true;
@@ -655,13 +657,9 @@ Token get_next_token(void) {
         continue;
       case STATE_SLASH:
         if (character == '/') {
-          suppress_empty_eol = false;
-          line_has_content = true;
           state = STATE_LINE_COMMENT;
           continue;
         } else if (character == '*') {
-          suppress_empty_eol = false;
-          line_has_content = true;
           block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
           continue;
@@ -671,6 +669,7 @@ Token get_next_token(void) {
             fprintf(stderr, "Unexpected token after multiline comment\n");
             exit(2);
           }
+          suppress_empty_eol = false;
           unget_character(character);
           return create_token(TOKEN_DIVIDE, current_line,
                               current_horizontal_pos);
@@ -710,7 +709,8 @@ Token get_next_token(void) {
               next_char = read_character();
               if (next_char == 'n') {
                 next_char = read_character();
-                if (next_char == EOF || next_char == '\n' || next_char == ' ') {
+                if (next_char == EOF || next_char == '\n' || next_char == ' ' ||
+                    next_char == '\t') {
                   unget_character(next_char);
                   return create_token(TOKEN_AT_MAIN, current_line,
                                       current_horizontal_pos);
@@ -764,7 +764,7 @@ Token get_next_token(void) {
 
         continue;
       case STATE_AFTER_MULTILINE_COMMENT:
-        if (character == ' ') {
+        if (character == ' ' || character == '\t') {
           continue;
         }
 
@@ -774,10 +774,11 @@ Token get_next_token(void) {
 
           current_line++;
           current_horizontal_pos = 0;
+          current_indent_level = 0;
+          reset_flags();
           block_comment_has_newline = false;
-          line_has_content = false;
-          if (parenthesis_depth > 0) {
-            state = STATE_START;
+          state = STATE_START;
+          if (parenthesis_depth > 0 || suppress_empty_eol) {
             continue;
           }
           suppress_empty_eol = true;
@@ -786,10 +787,8 @@ Token get_next_token(void) {
 
         if (character == EOF) {
           block_comment_has_newline = false;
-          line_has_content = false;
-          suppress_empty_eol = true;
-          return create_token(parenthesis_depth == 0 ? TOKEN_EOL : TOKEN_EOF,
-                              current_line, current_horizontal_pos);
+          state = STATE_START;
+          continue;
         }
 
         if (character == '/') {
