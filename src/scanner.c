@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #include "dynamic_string.h"
+#include "error_handler.h"
 #include "function_list.h"
 #include "stack.h"
 #include "utils.h"
@@ -85,8 +86,7 @@ void scanner_free_function_list(void) {
 
 void check_tab_flag(void) {
   if (tab_flag) {
-    terminate(ERRROR_LEXICAL,
-              "Unexpected tab character at the beginning of a line");
+    error_exit(ERR_LEX, "Unexpected tab character at the beginning of a line");
   }
 }
 
@@ -127,7 +127,7 @@ static void process_line_indentation(void) {
   StackItem top_item;
 
   if (!stack_peek(indent_stack, &top_item)) {
-    terminate(INTERNAL_ERROR, "Failed to inspect indentation stack");
+    error_exit(ERR_COMPILER_INTERNAL, "Failed to inspect indentation stack");
   }
 
   int64_t top_indent_level = top_item.data;
@@ -136,14 +136,14 @@ static void process_line_indentation(void) {
     if (line_starts_with_closing_bracket) {
       StackItem bracket_base;
       if (!stack_peek(bracket_indent_stack, &bracket_base)) {
-        terminate(INTERNAL_ERROR,
-                  "Failed to inspect bracket indentation stack");
+        error_exit(ERR_COMPILER_INTERNAL,
+                   "Failed to inspect bracket indentation stack");
       }
       if (current_indent_level != bracket_base.data) {
-        terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+        error_exit(ERR_LEX, "Invalid indentation level inside brackets");
       }
     } else if (current_indent_level <= logical_line_indent) {
-      terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+      error_exit(ERR_LEX, "Invalid indentation level inside brackets");
     }
 
     return;
@@ -153,7 +153,7 @@ static void process_line_indentation(void) {
     StackItem* item = create_stack_item(current_indent_level);
     if (item == NULL || !stack_push(indent_stack, item)) {
       destroy_stack_item(item);
-      terminate(INTERNAL_ERROR, "Failed to push indent level");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to push indent level");
     }
 
     pending_indents++;
@@ -169,7 +169,7 @@ static void process_line_indentation(void) {
 
     if (!stack_peek(indent_stack, &top_item) ||
         top_item.data != current_indent_level) {
-      terminate(ERRROR_LEXICAL, "Invalid indentation level");
+      error_exit(ERR_LEX, "Invalid indentation level");
     }
   }
 }
@@ -181,11 +181,11 @@ Token get_next_token(void) {
   if (indent_stack == NULL) {
     indent_stack = stack_init();
     if (indent_stack == NULL) {
-      terminate(INTERNAL_ERROR, "Failed to initialize indent stack");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to initialize indent stack");
     }
     bool success = stack_push(indent_stack, create_stack_item(0));
     if (!success) {
-      terminate(INTERNAL_ERROR, "Failed to push initial indent level");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to push initial indent level");
     }
   }
 
@@ -220,7 +220,7 @@ Token get_next_token(void) {
         }
 
         if (character > 127) {
-          terminate(ERRROR_LEXICAL, "Non-ASCII character");
+          error_exit(ERR_LEX, "Non-ASCII character");
         }
 
         if (character == ' ') {
@@ -314,16 +314,16 @@ Token get_next_token(void) {
           if (bracket_indent_stack == NULL) {
             bracket_indent_stack = stack_init();
             if (bracket_indent_stack == NULL) {
-              terminate(INTERNAL_ERROR,
-                        "Failed to initialize bracket indentation stack");
+              error_exit(ERR_COMPILER_INTERNAL,
+                         "Failed to initialize bracket indentation stack");
             }
           }
 
           StackItem* item = create_stack_item(current_indent_level);
           if (item == NULL || !stack_push(bracket_indent_stack, item)) {
             destroy_stack_item(item);
-            terminate(INTERNAL_ERROR,
-                      "Failed to push bracket indentation level");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to push bracket indentation level");
           }
           if (parenthesis_depth == 0) {
             logical_line_indent = current_indent_level;
@@ -335,8 +335,8 @@ Token get_next_token(void) {
         }
         if (character == ')') {
           if (trailing_comma && trailing_comma_line == current_line) {
-            terminate(ERRROR_LEXICAL,
-                      "Trailing comma must be followed by a newline");
+            error_exit(ERR_SYNTAX,
+                       "Trailing comma must be followed by a newline");
           }
           trailing_comma = false;
           if (parenthesis_depth > 0) {
@@ -382,11 +382,12 @@ Token get_next_token(void) {
         if (isdigit(character)) {
           trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
           if (string_append(&token_buffer, (char[]){character, '\0'}) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           state = STATE_INT;
           continue;
@@ -395,13 +396,14 @@ Token get_next_token(void) {
         if (isalpha(character) || character == '_') {
           trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
 
           const char first_char[2] = {character, '\0'};
           if (string_append(&token_buffer, first_char) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
 
           state = STATE_IDENTIFIER_OR_KEYWORD;
@@ -411,8 +413,8 @@ Token get_next_token(void) {
         if (character == '"') {
           trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
           state = STATE_STRING;
           continue;
@@ -443,12 +445,12 @@ Token get_next_token(void) {
             return create_token(TOKEN_NEQ, current_line,
                                 current_horizontal_pos);
           } else {
-            terminate(ERRROR_LEXICAL, "Invalid character after '!'");
+            error_exit(ERR_LEX, "Invalid character after '!'");
           }
           continue;
         }
 
-        terminate(ERRROR_LEXICAL, "Invalid character");
+        error_exit(ERR_LEX, "Invalid character");
         break;
       case STATE_STRING_ESCAPE: {
         char escape_char;
@@ -470,13 +472,13 @@ Token get_next_token(void) {
             escape_char = '\\';
             break;
           default:
-            terminate(ERRROR_LEXICAL, "Invalid escape sequence");
+            error_exit(ERR_LEX, "Invalid escape sequence");
             continue;
         }
 
         const char escape_sequence[2] = {escape_char, '\0'};
         if (string_append(&token_buffer, escape_sequence) != 0) {
-          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
         }
         state = STATE_STRING;
         continue;
@@ -485,7 +487,8 @@ Token get_next_token(void) {
         if (isalnum(character) || character == '_') {
           const char identifier_part[2] = {character, '\0'};
           if (string_append(&token_buffer, identifier_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         }
@@ -500,13 +503,15 @@ Token get_next_token(void) {
             if (function_list == NULL) {
               function_list = function_list_init();
               if (function_list == NULL) {
-                terminate(INTERNAL_ERROR, "Failed to initialize function list");
+                error_exit(ERR_COMPILER_INTERNAL,
+                           "Failed to initialize function list");
               }
             }
 
             if (function_list_add(function_list, token_buffer) !=
                 EXIT_SUCCESS) {
-              terminate(INTERNAL_ERROR, "Failed to add function name to list");
+              error_exit(ERR_COMPILER_INTERNAL,
+                         "Failed to add function name to list");
             }
 
             expecting_func_identifier = false;
@@ -522,7 +527,7 @@ Token get_next_token(void) {
         return token;
       case STATE_INT:
         if (isalpha(character)) {
-          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+          error_exit(ERR_LEX, "Invalid character in integer literal");
         }
 
         if (character == EOF || character == '\n' || character == ' ' ||
@@ -540,7 +545,7 @@ Token get_next_token(void) {
 
           if (errno == ERANGE) {
             string_free(&token_buffer);
-            terminate(ERRROR_LEXICAL, "Integer literal out of range");
+            error_exit(ERR_LEX, "Integer literal out of range");
           }
 
           string_free(&token_buffer);
@@ -548,29 +553,31 @@ Token get_next_token(void) {
         } else if (character == '.') {
           state = STATE_DOUBLE;
           if (string_append(&token_buffer, ".") != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else if (isdigit(character)) {
           const char int_part[2] = {character, '\0'};
           if (string_append(&token_buffer, int_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else {
-          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+          error_exit(ERR_LEX, "Invalid character in integer literal");
         }
 
         continue;
       case STATE_DOUBLE:
         if (string_get_last(&token_buffer) == '.') {
           if (!isdigit(character)) {
-            terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+            error_exit(ERR_LEX, "Invalid character in double literal");
           }
         }
 
         if (isalpha(character)) {
-          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+          error_exit(ERR_LEX, "Invalid character in double literal");
         }
 
         if (character == EOF || character == '\n' || character == ' ' ||
@@ -587,31 +594,32 @@ Token get_next_token(void) {
 
           if (errno == ERANGE || !isfinite(token.value.fp_value)) {
             string_free(&token_buffer);
-            terminate(ERRROR_LEXICAL, "Double literal out of range");
+            error_exit(ERR_LEX, "Double literal out of range");
           }
           string_free(&token_buffer);
           return token;
         } else if (isdigit(character)) {
           const char double_part[2] = {character, '\0'};
           if (string_append(&token_buffer, double_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else {
-          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+          error_exit(ERR_LEX, "Invalid character in double literal");
         }
         continue;
       case STATE_STRING:
         if (character == EOF) {
-          terminate(ERRROR_LEXICAL, "Unexpected end of file in string literal");
+          error_exit(ERR_LEX, "Unexpected end of file in string literal");
         }
 
         if (character > 127) {
-          terminate(ERRROR_LEXICAL, "Non-ASCII character in string literal");
+          error_exit(ERR_LEX, "Non-ASCII character in string literal");
         }
 
         if (character == '\n') {
-          terminate(ERRROR_LEXICAL, "Unexpected newline in string literal");
+          error_exit(ERR_LEX, "Unexpected newline in string literal");
         }
 
         if (character == '\\') {
@@ -628,7 +636,7 @@ Token get_next_token(void) {
 
         const char string_literal_part[2] = {character, '\0'};
         if (string_append(&token_buffer, string_literal_part) != 0) {
-          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
         }
 
         continue;
@@ -666,8 +674,7 @@ Token get_next_token(void) {
         } else {
           trailing_comma = false;
           if (block_comment_has_newline) {
-            fprintf(stderr, "Unexpected token after multiline comment\n");
-            exit(2);
+            error_exit(ERR_SYNTAX, "Unexpected token after multiline comment");
           }
           suppress_empty_eol = false;
           unget_character(character);
@@ -715,19 +722,19 @@ Token get_next_token(void) {
                   return create_token(TOKEN_AT_MAIN, current_line,
                                       current_horizontal_pos);
                 } else {
-                  terminate(ERRROR_LEXICAL,
-                            "Invalid character after '@main' keyword");
+                  error_exit(ERR_LEX,
+                             "Invalid character after '@main' keyword");
                 }
               }
             }
           }
         } else {
-          terminate(ERRROR_LEXICAL, "Invalid character after '@'");
+          error_exit(ERR_LEX, "Invalid character after '@'");
         }
         continue;
       case STATE_BLOCK_COMMENT:
         if (character == EOF) {
-          terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
+          error_exit(ERR_LEX, "Unexpected end of file in block comment");
         }
 
         if (character == '*') {
@@ -796,8 +803,7 @@ Token get_next_token(void) {
           at_line_start = false;
           continue;
         }
-        fprintf(stderr, "Unexpected token after multiline comment\n");
-        exit(2);
+        error_exit(ERR_SYNTAX, "Unexpected token after multiline comment");
     }
   }
 
