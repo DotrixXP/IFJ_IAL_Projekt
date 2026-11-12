@@ -11,11 +11,9 @@
 #include "function_list.h"
 #include "types.h"
 
-typedef enum { EOL_FORBIDDEN, EOL_OPTIONAL, EOL_REQUIRED } EOLFlag;
-
 FunctionList *scanner_get_function_list(void);
 void scanner_free_function_list(void);
 void scanner_free_stack(void);
-Token get_next_token(EOLFlag eol_flag);
+Token get_next_token(void);
 
 #endif  // SCANNER_H
