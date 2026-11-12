@@ -59,3 +59,10 @@ void error_handler(Error error) {
 
   exit(error.code);
 }
+
+void error_exit(ErrorCode code, const char* message) {
+  Error error = {.code = code,
+                 .msg = {.is_dynamic = false, .text.constant = message}};
+
+  error_handler(error);
+}

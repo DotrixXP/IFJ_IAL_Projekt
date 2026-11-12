@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "error_handler.h"
 #include "scanner.h"
 #include "test_support.h"
 #include "utest.h"
@@ -108,7 +109,7 @@ static void check_tokens(int* utest_result, const ExpectedToken* expected,
 
 static void check_rejected_input(int* utest_result) {
   /* Check rejection only, without depending on diagnostic wording. The
-   * scanner may return TOKEN_ERROR or terminate with EXIT_FAILURE. */
+   * scanner may return TOKEN_ERROR or exit through error_handler. */
   for (size_t i = 0; i < 1024; ++i) {
     Token token = get_next_token();
     release_token(token);
@@ -136,8 +137,9 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   pid_t child = fork();
   ASSERT_NE((pid_t)-1, child);
   if (child == 0) {
+    /* error_handler reports to stderr. */
     if (dup2(fileno(input), STDIN_FILENO) == -1 ||
-        dup2(fileno(diagnostic), STDOUT_FILENO) == -1) {
+        dup2(fileno(diagnostic), STDERR_FILENO) == -1) {
       _exit(SETUP_FAILED);
     }
     fclose(input);
@@ -186,7 +188,7 @@ static void run_scanner_with_failure(int* utest_result, FILE* input,
   if (expected_exit_code != 0 && code == expected_exit_code) {
     if (expected_diagnostic != NULL) {
       EXPECT_STREQ(expected_diagnostic, output);
-    } else if (expected_exit_code == EXIT_FAILURE) {
+    } else if (expected_exit_code == ERR_LEX) {
       EXPECT_EQ(0, strncmp("Lexical error: ", output,
                            strlen("Lexical error: ")));
     }
@@ -208,8 +210,7 @@ static void check_text_input(int* utest_result, const char* source,
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
     run_scanner_with_failure(utest_result, input, expected, count,
-                             expected == NULL ? EXIT_FAILURE : 0, NULL, 0,
-                             NULL);
+                             expected == NULL ? ERR_LEX : 0, NULL, 0, NULL);
   } else {
     EXPECT_EQ(length, written);
     EXPECT_EQ(0, ferror(input));
@@ -239,13 +240,14 @@ static void check_text_with_exit_code(int* utest_result, const char* source,
 static void check_scanner_failure(int* utest_result, const char* source,
                                    void (*arm_failure)(size_t),
                                    size_t successful_calls,
+                                   int expected_exit_code,
                                    const char* expected_diagnostic) {
   FILE* input = tmpfile();
   ASSERT_NE(NULL, input);
   size_t length = strlen(source);
   size_t written = fwrite(source, 1, length, input);
   if (written == length && fseek(input, 0, SEEK_SET) == 0) {
-    run_scanner_with_failure(utest_result, input, NULL, 0, 1,
+    run_scanner_with_failure(utest_result, input, NULL, 0, expected_exit_code,
                              arm_failure, successful_calls, expected_diagnostic);
   } else {
     *utest_result = UTEST_TEST_FAILURE;
@@ -272,7 +274,8 @@ UTEST(scanner, coalesces_empty_lines_into_one_eol) {
 #define SCANNER_FAILURE_TEST(name, source, failure, successful_calls, message) \
   UTEST(scanner_failures, name) {                                    \
     check_scanner_failure(utest_result, source, failure, successful_calls, \
-                         "Unknown error: " message "\n"); \
+                          ERR_COMPILER_INTERNAL,                           \
+                          "Internal compiler error: " message "\n");       \
   }
 
 /* Stack, item array and initial zero-level item precede token allocations.
@@ -1032,7 +1035,7 @@ UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
       "x\n  y\n      z\n    w", /* Between two open nested blocks. */
   };
   for (size_t i = 0; i < COUNT(sources); ++i) {
-    check_scanner_failure(utest_result, sources[i], NULL, 0,
+    check_scanner_failure(utest_result, sources[i], NULL, 0, ERR_LEX,
                           "Lexical error: Invalid indentation level\n");
     if (*utest_result != UTEST_TEST_PASSED) {
       return;
@@ -1063,7 +1066,7 @@ UTEST(scanner_rejects, double_literal_overflow) {
  * rather than accepting a lexical error as a successful rejection. */
 #define REJECT_SYNTAX_TEST(name, source)                         \
   UTEST(scanner_rejects_syntax, name) {                          \
-    check_text_with_exit_code(utest_result, source, NULL, 0, 2); \
+    check_text_with_exit_code(utest_result, source, NULL, 0, ERR_SYNTAX); \
   }
 
 REJECT_SYNTAX_TEST(identifier_after_multiline_comment, "1/* first\nlast */next")

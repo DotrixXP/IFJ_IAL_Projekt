@@ -1,22 +1,8 @@
 #include "utils.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "types.h"
-
-void terminate(ErrorType error_type, const char* message) {
-  switch (error_type) {
-    case ERRROR_LEXICAL:
-      printf("Lexical error: %s\n", message);
-      break;
-    default:
-      printf("Unknown error: %s\n", message);
-      break;
-  }
-  exit(EXIT_FAILURE);
-}
 
 typedef struct {
   const char* lexeme;

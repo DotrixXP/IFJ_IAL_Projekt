@@ -47,10 +47,31 @@ typedef struct {
 /**
  * @brief writes an error message to stderr and exits with a specified error
  * code
+ *
+ * @note Always exits; let C99 compilers recognize the unreachable paths after
+ * it.
+ *
  * @param error Error struct containing a string with an error message (either a
  * string literal or a dynamic string -> thats freed in this case) and an error
  * code
  */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#endif
 void error_handler(Error error);
 
+/**
+ * @brief Wrapper for error_handler. Automatically creates Error struct from
+ * code and const string.
+ *
+ * @note Always exits; let C99 compilers recognize the unreachable paths after
+ * it.
+ *
+ * @param code error code
+ * @param message error message as const string
+ */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#endif
+void error_exit(ErrorCode code, const char* message);
 #endif  // ERROR_HANDLER_H
