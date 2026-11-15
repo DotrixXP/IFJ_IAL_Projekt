@@ -11,10 +11,10 @@
 #include "parser_private.h"
 
 /**
- * @brief Prases an expression using precedence analysis
+ * @brief Parses an expression through precedence analysis into an AstNode tree.
  * @param parser Pointer to parser
  * @return returns the AstNode tree created from the expression
  */
-AstNode* precedence_analysis(Parser* parser);
+AstNode* parse_expression(Parser* parser);
 
 #endif  // EXPRESSION_PARSER_H
