@@ -147,4 +147,23 @@ char* make_var_codegen_name(const char* var_name);
  */
 char* make_func_codegen_name(const char* func_name);
 
+/**
+ * @brief Function for looking up a variable symbol in the current scope
+ *
+ * @param st The symbol table to look in
+ * @param name Name of the variable
+ * @return VariableSymbol* Pointer to the variable symbol, NULL if not found
+ */
+VariableSymbol* symtable_lookup_variable_current(const SymTable* st,
+                                                 const char* name);
+
+/**
+ * @brief Function for looking up a variable symbol in all scopes
+ *
+ * @param st The symbol table to look in
+ * @param name Name of the variable
+ * @return VariableSymbol* Pointer to the variable symbol, NULL if not found
+ */
+VariableSymbol* symtable_lookup_variable(const SymTable* st, const char* name);
+
 #endif  // SYMTABLE_H

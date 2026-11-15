@@ -56,6 +56,26 @@ static HashTable* table_create(void) {
   return table;
 }
 
+VariableSymbol* symtable_lookup_variable_current(const SymTable* st,
+                                                 const char* name) {
+  if (st->scopes->top == 0) return NULL;
+  StackItem* item = st->scopes->items[st->scopes->top - 1];
+  if (item->kind != ITEM_KIND_HASH_TABLE) return NULL;
+  HashTableSlot* slot = ht_search(item->type.table_value, name);
+  return slot ? (VariableSymbol*)slot->value : NULL;
+}
+
+VariableSymbol* symtable_lookup_variable(const SymTable* st, const char* name) {
+  // Search from the most inner scope to the most outer one
+  for (size_t i = st->scopes->top; i-- > 0;) {
+    StackItem* item = st->scopes->items[i];
+    if (item->kind != ITEM_KIND_HASH_TABLE) continue;
+    HashTableSlot* slot = ht_search(item->type.table_value, name);
+    if (slot && slot->value) return (VariableSymbol*)slot->value;
+  }
+  return NULL;
+}
+
 SymTable* symtable_init(void) {
   SymTable* symtable = malloc(sizeof(*symtable));
   if (!symtable) {

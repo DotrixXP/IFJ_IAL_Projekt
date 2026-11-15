@@ -91,9 +91,6 @@ static bool register_builtin_functions(SymTable* symtable) {
 }
 
 static bool register_functions(Ast* ast_tree, SymTable* symtable) {
-  (void)ast_tree;
-  (void)symtable;
-
   if (!ast_tree->root) {
     return true;
   }
@@ -163,15 +160,16 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
 
       char* message = malloc((size_t)length + 1);
       if (!message) return false;
-      int written = snprintf(message, (size_t)length + 1, format, function->name);
+      int written =
+          snprintf(message, (size_t)length + 1, format, function->name);
       if (written != length) {
         free(message);
         return false;
       }
 
-      error_handler((Error){
-          .code = ERR_SEMANTIC_REDEF,
-          .msg = {.is_dynamic = true, .text.dynamic = message}});
+      error_handler(
+          (Error){.code = ERR_SEMANTIC_REDEF,
+                  .msg = {.is_dynamic = true, .text.dynamic = message}});
       return false;
     }
 
@@ -182,8 +180,29 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
   return true;
 }
 
+static bool declare_variable(Ast* ast, SymTable* st, const char* name,
+                             DataType type, bool is_mutable) {
+  if (symtable_lookup_variable_current(st, name)) {
+    error_handler(
+        (Error){.code = ERR_SEMANTIC_REDEF,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Variable is already declared"}});
+    return false;
+  }
+
+  VariableSymbol* var = arena_alloc(ast->arena, sizeof(*var));
+  if (!var) {
+    return false;
+  }
+  *var = (VariableSymbol){.type = type,
+                          .name = name,
+                          .normalized_name = make_var_codegen_name(name),
+                          .is_mutable = is_mutable};
+
+  return var->normalized_name && symtable_insert_variable(st, var);
+}
+
 void semantic_analyze(Ast* ast_tree, SymTable* symtable) {
-  (void)ast_tree;
   if (!register_builtin_functions(symtable)) {
     error_handler((Error){
         .code = ERR_COMPILER_INTERNAL,
