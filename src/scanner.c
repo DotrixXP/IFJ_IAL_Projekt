@@ -728,10 +728,8 @@ Token get_next_token(void) {
               }
             }
           }
-        } else {
-          error_exit(ERR_LEX, "Invalid character after '@'");
         }
-        continue;
+        error_exit(ERR_LEX, "Invalid character after '@'");
       case STATE_BLOCK_COMMENT:
         if (character == EOF) {
           error_exit(ERR_LEX, "Unexpected end of file in block comment");
