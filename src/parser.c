@@ -134,11 +134,7 @@ const char* token_type_to_str(TokenType type) {
   return "unknown token";  // value outside the enum
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((noreturn))
-#endif
-static void
-syntax_error(Parser* parser, const char* expected) {
+void syntax_error(Parser* parser, const char* expected) {
   const char* identifier = "";
   if (parser->current.type == TOKEN_IDENTIFIER &&
       parser->current.value.str_value != NULL) {
