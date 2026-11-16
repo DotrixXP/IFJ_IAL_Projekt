@@ -151,8 +151,8 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
 
     // Check if the function is already registered
     FunctionSymbol existing_function;
-    if (symtable_query_global_function(symtable, function->normalized_name,
-                                       &existing_function)) {
+    if (symtable_query_function(symtable, function->normalized_name,
+                                &existing_function)) {
       const char* format = "Function '%s' is already declared";
       free(normalized_name);
       int length = snprintf(NULL, 0, format, function->name);
@@ -180,14 +180,13 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
   return true;
 }
 
-static bool declare_variable(Ast* ast, SymTable* st, const char* name,
+static bool declare_variable(const Ast* ast, SymTable* st, const char* name,
                              DataType type, bool is_mutable) {
   if (symtable_lookup_variable_current(st, name)) {
     error_handler(
         (Error){.code = ERR_SEMANTIC_REDEF,
                 .msg = {.is_dynamic = false,
                         .text.constant = "Variable is already declared"}});
-    return false;
   }
 
   VariableSymbol* var = arena_alloc(ast->arena, sizeof(*var));
@@ -200,6 +199,439 @@ static bool declare_variable(Ast* ast, SymTable* st, const char* name,
                           .is_mutable = is_mutable};
 
   return var->normalized_name && symtable_insert_variable(st, var);
+}
+
+typedef struct {
+  const FunctionSymbol* function;
+} FunctionContext;
+
+static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
+                         FunctionContext* func_ctx);
+
+static bool analyze_subtree(const Ast* ast, SymTable* st, const AstList* list,
+                            FunctionContext* func_ctx) {
+  for (AstListItem* item = list->first; item; item = item->next) {
+    if (!analyze_tree(ast, st, item->node, func_ctx)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool are_types_compatible(DataType first, DataType second) {
+  if (first == TYPE_UNKNOWN || second == TYPE_UNKNOWN) {
+    return false;
+  }
+
+  if (first == second) {
+    return true;
+  }
+
+  if (first == TYPE_DOUBLE && second == TYPE_INT) {
+    return true;
+  }
+
+  return false;
+}
+
+static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
+                         FunctionContext* func_ctx) {
+  if (!node) {
+    return true;
+  }
+  bool result = true;
+  switch (node->type) {
+    case AST_NODE_LITERAL:
+      return true;
+    case AST_NODE_IDENTIFIER: {
+      VariableSymbol* identifier =
+          symtable_lookup_variable(symtable, node->data.Identifier.name);
+
+      if (!identifier) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_UNDEF,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Variable is not declared"}});
+      }
+
+      node->data_type = identifier->type;
+      return true;
+    }
+    case AST_NODE_VAR_DECL:
+
+      if (!analyze_tree(ast, symtable, node->data.VarDecl.assign_branch,
+                        func_ctx)) {
+        return false;
+      }
+
+      // TODO: BOOLTHEN
+      if (node->data.VarDecl.assign_branch->data_type == TYPE_BOOL) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant =
+                        "Variable declaration cannot be assigned a boolean "
+                        "value"}});
+      }
+
+      if (node->data_type == TYPE_UNKNOWN) {
+        node->data_type = node->data.VarDecl.assign_branch->data_type;
+      } else if (node->data_type !=
+                     node->data.VarDecl.assign_branch->data_type &&
+                 !(node->data_type == TYPE_DOUBLE &&
+                   node->data.VarDecl.assign_branch->data_type == TYPE_INT)) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "Variable declaration type does not match "
+                                     "assignment type"}});
+      }
+
+      if (node->data_type == TYPE_UNKNOWN) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "Variable declaration type is unknown"}});
+      }
+
+      if (!declare_variable(ast, symtable, node->data.VarDecl.name,
+                            node->data_type, node->data.VarDecl.is_mutable)) {
+        error_handler((Error){
+            .code = ERR_COMPILER_INTERNAL,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "Failed to allocate memory for variable "
+                                     "symbol"}});
+      }
+      return true;
+    case AST_NODE_UNARY_OP:
+      if (!analyze_tree(ast, symtable, node->data.UnaryOp.op_node, func_ctx)) {
+        return false;
+      }
+
+      node->data_type = node->data.UnaryOp.op_node->data_type;
+      if (node->data_type != TYPE_INT && node->data_type != TYPE_DOUBLE) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_TYPES,
+                    .msg = {.is_dynamic = false,
+                            .text.constant =
+                                "Unary operator can only be applied to int or "
+                                "double types"}});
+      }
+      return true;
+    case AST_NODE_BINARY_OP: {
+      AstNode* left = node->data.BinaryOp.left_branch;
+      AstNode* right = node->data.BinaryOp.right_branch;
+
+      if (!analyze_tree(ast, symtable, left, func_ctx) ||
+          !analyze_tree(ast, symtable, right, func_ctx)) {
+        return false;
+      }
+
+      DataType left_type = left->data_type;
+      DataType right_type = right->data_type;
+
+      bool is_numeric_operation =
+          (left_type == TYPE_INT || left_type == TYPE_DOUBLE) &&
+          (right_type == TYPE_INT || right_type == TYPE_DOUBLE);
+
+      switch (node->data.BinaryOp.op) {
+        case TOKEN_PLUS:
+        case TOKEN_MINUS:
+        case TOKEN_MULTIPLY:
+        case TOKEN_DIVIDE:
+          if (is_numeric_operation) {
+            // If either operand is double, it implicitly converts the other to
+            // double also.
+            node->data_type =
+                (left_type == TYPE_DOUBLE || right_type == TYPE_DOUBLE)
+                    ? TYPE_DOUBLE
+                    : TYPE_INT;
+          } else if (left_type == TYPE_STRING && right_type == TYPE_STRING &&
+                     node->data.BinaryOp.op == TOKEN_PLUS) {
+            node->data_type = TYPE_STRING;
+          } else {
+            error_handler(
+                (Error){.code = ERR_SEMANTIC_TYPES,
+                        .msg = {.is_dynamic = false,
+                                .text.constant =
+                                    "Binary operator can only be applied to "
+                                    "numeric types or string concatenation"}});
+          }
+          break;
+        case TOKEN_LT:
+        case TOKEN_GT:
+        case TOKEN_LTE:
+        case TOKEN_GTE:
+          if (is_numeric_operation ||
+              (left_type == TYPE_STRING && right_type == TYPE_STRING)) {
+            node->data_type = TYPE_BOOL;
+          } else {
+            error_handler(
+                (Error){.code = ERR_SEMANTIC_TYPES,
+                        .msg = {.is_dynamic = false,
+                                .text.constant =
+                                    "Comparison operators can only be applied "
+                                    "to numeric types or strings"}});
+          }
+          return true;
+        case TOKEN_EQ:
+        case TOKEN_NEQ:
+          if (is_numeric_operation ||
+              (left_type == right_type && left_type != TYPE_UNKNOWN)) {
+            node->data_type = TYPE_BOOL;
+          } else {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant =
+                            "Invalid comparison between different types"}});
+          }
+          break;
+        default:
+          error_handler((Error){
+              .code = ERR_COMPILER_INTERNAL,
+              .msg = {.is_dynamic = false,
+                      .text.constant = "Unhandled binary operator in semantic "
+                                       "analysis"}});
+      }
+
+      return true;
+    }
+    case AST_NODE_ASSIGNMENT: {
+      VariableSymbol* symbol =
+          symtable_lookup_variable(symtable, node->data.Assignment.dest_name);
+      if (!symbol) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_UNDEF,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Variable is not declared"}});
+      }
+
+      if (!symbol->is_mutable) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_CONST_OVERWRITE_ATTEMPT,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Cannot assign to an immutable "
+                                             "variable"}});
+      }
+
+      if (!analyze_tree(ast, symtable, node->data.Assignment.right_expr,
+                        func_ctx)) {
+        return false;
+      }
+
+      // TODO: BOOLTHEN
+      if (node->data.Assignment.right_expr->data_type == TYPE_BOOL) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant =
+                        "Assignment cannot be assigned a boolean value"}});
+      }
+
+      if (!are_types_compatible(symbol->type,
+                                node->data.Assignment.right_expr->data_type)) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_TYPES,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Type mismatch in assignment"}});
+      }
+      node->data_type = TYPE_UNIT;
+      return true;
+    }
+    case AST_NODE_IF:
+      if (!analyze_tree(ast, symtable, node->data.IfStmt.condition, func_ctx)) {
+        return false;
+      }
+      if (node->data.IfStmt.condition->data_type != TYPE_BOOL) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "If condition must be of type bool"}});
+      }
+
+      return analyze_tree(ast, symtable, node->data.IfStmt.if_branch,
+                          func_ctx) &&
+             analyze_tree(ast, symtable, node->data.IfStmt.else_branch,
+                          func_ctx);
+    case AST_NODE_WHILE:
+      if (!analyze_tree(ast, symtable, node->data.WhileStmt.condition,
+                        func_ctx)) {
+        return false;
+      }
+      if (node->data.WhileStmt.condition->data_type != TYPE_BOOL) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "While condition must be of type bool"}});
+      }
+      return analyze_tree(ast, symtable, node->data.WhileStmt.body, func_ctx);
+    case AST_NODE_FUNC_DEF:
+      if (!symtable_enter_new_scope(symtable)) {
+        error_handler(
+            (Error){.code = ERR_COMPILER_INTERNAL,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Failed to enter new scope"}});
+      }
+
+      FunctionSymbol function;
+      if (!symtable_query_function(symtable, node->data.FuncDef.name,
+                                   &function)) {
+        return false;  // Registrovaná funkce chybí: interní chyba.
+      }
+
+      FunctionContext function_ctx = {.function = &function};
+      if (!analyze_subtree(ast, symtable, &node->data.FuncDef.params,
+                           &function_ctx)) {
+        error_handler(
+            (Error){.code = ERR_COMPILER_INTERNAL,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Failed to analyze function "
+                                             "parameters"}});
+      }
+
+      AstNode* body_node = node->data.FuncDef.body;
+      if ((body_node == NULL) || (body_node->type != AST_NODE_BLOCK)) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_OTHER,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Expected function body"}});
+      } else {
+        result = analyze_subtree(
+            ast, symtable, &body_node->data.Block.branch_list, &function_ctx);
+      }
+
+      symtable_leave_scope(symtable);
+      return result;
+    case AST_NODE_CALL:
+      if (!analyze_subtree(ast, symtable, &node->data.Call.args, func_ctx)) {
+        return false;
+      }
+
+      FunctionSymbol funcSymbol;
+      if (!symtable_query_function(symtable, node->data.Call.func_name,
+                                   &funcSymbol)) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_UNDEF,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Function is not declared"}});
+      }
+
+      if (node->data.Call.args.count != funcSymbol.params_count) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_ARGUMENTS,
+            .msg = {.is_dynamic = false,
+                    .text.constant = "Function call argument count does "
+                                     "not match function definition"}});
+      }
+
+      // Check argument types
+      size_t i = 0;
+      for (AstListItem* arg_item = node->data.Call.args.first; arg_item;
+           arg_item = arg_item->next, i++) {
+        AstNode* arg_node = arg_item->node;
+        DataType expected_type = funcSymbol.params_types[i];
+        DataType actual_type = arg_node->data_type;
+        if (actual_type == TYPE_UNKNOWN || actual_type == TYPE_BOOL) {
+          error_handler(
+              (Error){.code = ERR_SEMANTIC_ARGUMENTS,
+                      .msg = {.is_dynamic = false,
+                              .text.constant = "Function call argument type is "
+                                               "unknown or boolean"}});
+        }
+
+        if (expected_type != TYPE_ANY &&
+            !are_types_compatible(expected_type, actual_type)) {
+          error_handler((Error){
+              .code = ERR_SEMANTIC_ARGUMENTS,
+              .msg = {.is_dynamic = false,
+                      .text.constant = "Function call argument type does not "
+                                       "match function definition"}});
+        }
+      }
+      node->data_type = funcSymbol.return_type;
+      return true;
+    case AST_NODE_RETURN: {
+      const FunctionSymbol* current_function = func_ctx->function;
+      if (!current_function) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_OTHER,
+                    .msg = {.is_dynamic = false,
+                            .text.constant =
+                                "Return statement outside of a function"}});
+      }
+
+      if (!current_function->has_explicit_return_type) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_TYPES,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Return statement in function "
+                                             "without explicit return type"}});
+      }
+
+      DataType actual_return_type = TYPE_UNIT;
+      if (node->data.ReturnStmt.expr) {
+        if (!analyze_tree(ast, symtable, node->data.ReturnStmt.expr,
+                          func_ctx)) {
+          return false;
+        }
+        actual_return_type = node->data.ReturnStmt.expr->data_type;
+      }
+
+      // TODO: BOOLTHEN
+      if (actual_return_type == TYPE_BOOL) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant =
+                        "Return statement cannot return a boolean value"}});
+      }
+
+      if (actual_return_type == TYPE_UNKNOWN) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {.is_dynamic = false,
+                    .text.constant =
+                        "Return statement cannot return an unknown type"}});
+      }
+
+      if (current_function->return_type != TYPE_UNIT &&
+          !are_types_compatible(current_function->return_type,
+                                actual_return_type)) {
+        error_handler(
+            (Error){.code = ERR_SEMANTIC_TYPES,
+                    .msg = {.is_dynamic = false,
+                            .text.constant =
+                                "Return statement type does not match function "
+                                "return type"}});
+      }
+
+      node->data_type = current_function->return_type;
+      return true;
+    }
+    case AST_NODE_PARAM:
+      return declare_variable(ast, symtable, node->data.Param.name,
+                              node->data_type,
+                              false);  // Parameters are immutable
+    case AST_NODE_BLOCK:
+      if (!symtable_enter_new_scope(symtable)) {
+        error_handler(
+            (Error){.code = ERR_COMPILER_INTERNAL,
+                    .msg = {.is_dynamic = false,
+                            .text.constant = "Failed to enter new scope"}});
+      }
+
+      result = analyze_subtree(ast, symtable, &node->data.Block.branch_list,
+                               func_ctx);
+      symtable_leave_scope(symtable);
+      return result;
+    case AST_NODE_PROGRAM:
+      return analyze_subtree(ast, symtable, &node->data.Program.body, func_ctx);
+    default:
+      break;
+  }
+  return true;
 }
 
 void semantic_analyze(Ast* ast_tree, SymTable* symtable) {
@@ -216,5 +648,14 @@ void semantic_analyze(Ast* ast_tree, SymTable* symtable) {
         (Error){.code = ERR_COMPILER_INTERNAL,
                 .msg = {.is_dynamic = false,
                         .text.constant = "Failed to register functions"}});
+  }
+
+  FunctionContext func_ctx = {0};
+  if (!analyze_tree(ast_tree, symtable, ast_tree->root, &func_ctx)) {
+    error_handler((Error){
+        .code = ERR_COMPILER_INTERNAL,
+        .msg = {.is_dynamic = false,
+                .text.constant =
+                    "Failed to analyze AST tree - unhandled semantic error"}});
   }
 }

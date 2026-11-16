@@ -153,7 +153,7 @@ bool symtable_insert_variable(SymTable* symtable, VariableSymbol* variable) {
   return ht_insert(top_item.type.table_value, variable->name, variable);
 }
 
-bool symtable_query_global_function(const SymTable* symtable, const char* name,
+bool symtable_query_function(const SymTable* symtable, const char* name,
                                     FunctionSymbol* out_function) {
   HashTableSlot* slot = ht_search(symtable->global_table, name);
   if (slot && slot->value) {
@@ -166,33 +166,6 @@ bool symtable_query_global_function(const SymTable* symtable, const char* name,
     return false;
   }
   slot = ht_search(symtable->global_table, normalized_name);
-  free(normalized_name);
-  if (slot && slot->value) {
-    *out_function = *(FunctionSymbol*)slot->value;
-    return true;
-  }
-
-  return false;
-}
-
-bool symtable_query_function(const SymTable* symtable, const char* name,
-                             FunctionSymbol* out_function) {
-  StackItem top_item;
-  if (!stack_peek(symtable->scopes, &top_item) ||
-      top_item.kind != ITEM_KIND_HASH_TABLE) {
-    return false;
-  }
-  HashTableSlot* slot = ht_search(top_item.type.table_value, name);
-  if (slot && slot->value) {
-    *out_function = *(FunctionSymbol*)slot->value;
-    return true;
-  }
-
-  char* normalized_name = make_func_codegen_name(name);
-  if (!normalized_name) {
-    return false;
-  }
-  slot = ht_search(top_item.type.table_value, normalized_name);
   free(normalized_name);
   if (slot && slot->value) {
     *out_function = *(FunctionSymbol*)slot->value;

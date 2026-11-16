@@ -91,19 +91,6 @@ bool symtable_insert_function(SymTable* symtable, FunctionSymbol* function);
 bool symtable_insert_variable(SymTable* symtable, VariableSymbol* variable);
 
 /**
- * @brief Function for querying global function symbol from the symbol table.
- *
- * @param symtable The symbol table to query.
- * @param name The name of the function to look up.
- * @param out_function A pointer to a FunctionSymbol structure to store the
- * result.
- * @return true if the function is found, false otherwise.
- * @return false
- */
-bool symtable_query_global_function(const SymTable* symtable, const char* name,
-                                    FunctionSymbol* out_function);
-
-/**
  * @brief Function for querying function symbol from the symbol table.
  *
  * @param symtable The symbol table to query.
@@ -114,7 +101,7 @@ bool symtable_query_global_function(const SymTable* symtable, const char* name,
  * @return false
  */
 bool symtable_query_function(const SymTable* symtable, const char* name,
-                             FunctionSymbol* out_function);
+                                    FunctionSymbol* out_function);
 
 /**
  * @brief Function for querying variable symbol from the symbol table.

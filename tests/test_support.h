@@ -14,6 +14,8 @@
  * Each failure automatically disarms itself before control returns to tests. */
 /* Covers malloc and calloc, including compiler-generated calloc calls. */
 void test_fail_malloc_after(size_t successful_calls);
+/* Fail arena_alloc itself, independently of its underlying chunk allocations. */
+void test_fail_arena_after(size_t successful_calls);
 void test_fail_realloc_after(size_t successful_calls);
 void test_fail_append_after(size_t successful_calls);
 void test_fail_stack_peek_after(size_t successful_calls);

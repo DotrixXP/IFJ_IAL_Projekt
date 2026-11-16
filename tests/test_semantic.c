@@ -60,7 +60,7 @@ UTEST_F(semantic, registers_builtin_signatures_in_global_scope) {
   EXPECT_EQ((size_t)0, table->scopes->top);
   for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
     FunctionSymbol function;
-    ASSERT_TRUE(symtable_query_global_function(table, expected[i].name,
+    ASSERT_TRUE(symtable_query_function(table, expected[i].name,
                                                &function));
     EXPECT_STREQ(expected[i].name, function.name);
     EXPECT_EQ(expected[i].return_type, function.return_type);
@@ -80,7 +80,7 @@ UTEST_F(semantic, registers_builtin_signatures_in_global_scope) {
              expected[i].name);
     EXPECT_STREQ(normalized_name, function.normalized_name);
     FunctionSymbol normalized_result;
-    ASSERT_TRUE(symtable_query_global_function(table, normalized_name,
+    ASSERT_TRUE(symtable_query_function(table, normalized_name,
                                                &normalized_result));
     EXPECT_EQ(function.params_types, normalized_result.params_types);
   }
@@ -123,11 +123,9 @@ struct semantic_functions {
   SymTable* table;
   Ast ast;
   AstNode program;
-  const char* unregistered_name;
 };
 
 UTEST_F_SETUP(semantic_functions) {
-  utest_fixture->unregistered_name = NULL;
   utest_fixture->table = symtable_init();
   ASSERT_NE(NULL, utest_fixture->table);
   ASSERT_TRUE(ast_init(&utest_fixture->ast, 0));
@@ -148,7 +146,6 @@ UTEST_F_TEARDOWN(semantic_functions) {
       free(slot->key);
     }
   }
-  free((void*)utest_fixture->unregistered_name);
   symtable_free(utest_fixture->table);
   ast_destroy(&utest_fixture->ast);
 }
@@ -160,7 +157,33 @@ UTEST_F(semantic_functions, empty_program_registers_only_builtins) {
   EXPECT_EQ((size_t)0, utest_fixture->table->scopes->top);
 }
 
-UTEST_F(semantic_functions, non_program_root_does_not_register_functions) {
+/* Semantic errors terminate the compiler; keep the test runner in the parent. */
+static void expect_semantic_error(int* utest_result, Ast* ast, SymTable* table,
+                                  ErrorCode expected, size_t fail_malloc_after) {
+  ASSERT_EQ(0, fflush(NULL));
+  pid_t child = fork();
+  ASSERT_NE((pid_t)-1, child);
+  if (child == 0) {
+    alarm(2);
+    if (!freopen("/dev/null", "w", stderr)) test_child_exit(253);
+    if (fail_malloc_after != SIZE_MAX) {
+      test_fail_malloc_after(fail_malloc_after);
+    }
+    semantic_analyze(ast, table);
+    test_child_exit(254);
+  }
+
+  int status;
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited == -1 && errno == EINTR);
+  ASSERT_EQ(child, waited);
+  ASSERT_TRUE(WIFEXITED(status));
+  EXPECT_EQ((int)expected, WEXITSTATUS(status));
+}
+
+UTEST_F(semantic_functions, non_program_root_reports_internal_error) {
   AstNode function = {.type = AST_NODE_FUNC_DEF,
                       .data.FuncDef = {.name = "test_hidden"}};
   AstListItem item = {.node = &function};
@@ -168,36 +191,36 @@ UTEST_F(semantic_functions, non_program_root_does_not_register_functions) {
       .type = AST_NODE_BLOCK,
       .data.Block.branch_list = {.first = &item, .last = &item, .count = 1}};
 
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-
-  EXPECT_EQ((size_t)10, utest_fixture->table->global_table->size);
-  EXPECT_EQ(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_hidden"));
+  expect_semantic_error(utest_result, &utest_fixture->ast, utest_fixture->table,
+                        ERR_COMPILER_INTERNAL, SIZE_MAX);
 }
 
 UTEST_F(semantic_functions, registers_ast_signatures_and_preserves_parameter_order) {
   Ast* ast = &utest_fixture->ast;
-  const DataType types[] = {TYPE_STRING, TYPE_INT, TYPE_DOUBLE, TYPE_BOOL};
+  const DataType types[] = {TYPE_STRING, TYPE_INT, TYPE_DOUBLE, TYPE_UNIT};
+  const char* names[] = {"text", "count", "ratio", "nothing"};
   AstList params = {0};
-  Token token = {.type = TOKEN_IDENTIFIER,
-                 .value.str_value = "argument"};
+  Token token = {.type = TOKEN_IDENTIFIER};
   for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+    token.value.str_value = (char*)names[i];
     AstNode* param = ast_create_param(ast, &token, types[i]);
     ASSERT_NE(NULL, param);
     ASSERT_TRUE(ast_list_append(ast, &params, param));
   }
 
+  AstNode* body = ast_create_block(ast, NULL);
+  ASSERT_NE(NULL, body);
   token.value.str_value = "test_entry";
   AstNode* entry =
-      ast_create_func_def(ast, &token, TYPE_DOUBLE, &params, NULL, true);
+      ast_create_func_def(ast, &token, TYPE_DOUBLE, &params, body, false);
   ASSERT_NE(NULL, entry);
   token.value.str_value = "test_inferred";
   AstNode* inferred =
-      ast_create_func_def(ast, &token, TYPE_UNKNOWN, NULL, NULL, false);
+      ast_create_func_def(ast, &token, TYPE_UNKNOWN, NULL, body, false);
   ASSERT_NE(NULL, inferred);
   token.value.str_value = "test_unit";
   AstNode* unit =
-      ast_create_func_def(ast, &token, TYPE_UNIT, NULL, NULL, false);
+      ast_create_func_def(ast, &token, TYPE_UNIT, NULL, body, true);
   ASSERT_NE(NULL, unit);
 
   AstList functions = {0};
@@ -212,11 +235,11 @@ UTEST_F(semantic_functions, registers_ast_signatures_and_preserves_parameter_ord
   EXPECT_EQ((size_t)13, utest_fixture->table->global_table->size);
   EXPECT_EQ((size_t)0, utest_fixture->table->scopes->top);
   FunctionSymbol function;
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table,
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "test_entry", &function));
   EXPECT_STREQ("test_entry", function.name);
   EXPECT_STREQ("func$test_entry", function.normalized_name);
-  EXPECT_TRUE(function.is_main);
+  EXPECT_FALSE(function.is_main);
   EXPECT_TRUE(function.has_explicit_return_type);
   EXPECT_EQ(TYPE_DOUBLE, function.return_type);
   ASSERT_EQ((uint32_t)4, function.params_count);
@@ -225,11 +248,11 @@ UTEST_F(semantic_functions, registers_ast_signatures_and_preserves_parameter_ord
     EXPECT_EQ(types[i], function.params_types[i]);
   }
   FunctionSymbol normalized;
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table,
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "func$test_entry", &normalized));
   EXPECT_EQ(function.params_types, normalized.params_types);
 
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table,
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "test_inferred", &function));
   EXPECT_STREQ("test_inferred", function.name);
   EXPECT_STREQ("func$test_inferred", function.normalized_name);
@@ -239,20 +262,22 @@ UTEST_F(semantic_functions, registers_ast_signatures_and_preserves_parameter_ord
   EXPECT_EQ((uint32_t)0, function.params_count);
   EXPECT_EQ(NULL, function.params_types);
 
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table,
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "test_unit", &function));
   EXPECT_EQ(TYPE_UNIT, function.return_type);
   EXPECT_TRUE(function.has_explicit_return_type);
-  EXPECT_FALSE(function.is_main);
+  EXPECT_TRUE(function.is_main);
   EXPECT_EQ((uint32_t)0, function.params_count);
   EXPECT_EQ(NULL, function.params_types);
 }
 
 UTEST_F(semantic_functions, skips_non_function_nodes_and_continues_registration) {
   AstNode ignored = {.type = AST_NODE_LITERAL};
+  AstNode body = {.type = AST_NODE_BLOCK};
   AstNode function = {
       .type = AST_NODE_FUNC_DEF,
-      .data.FuncDef = {.name = "test_visible", .return_type = TYPE_UNIT}};
+      .data.FuncDef = {.name = "test_visible", .return_type = TYPE_UNIT,
+                       .body = &body}};
   AstListItem items[] = {{.node = &ignored, .next = &items[1]},
                          {.node = &function, .next = &items[2]},
                          {.node = &ignored}};
@@ -263,9 +288,71 @@ UTEST_F(semantic_functions, skips_non_function_nodes_and_continues_registration)
 
   EXPECT_EQ((size_t)11, utest_fixture->table->global_table->size);
   FunctionSymbol result;
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table,
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "test_visible", &result));
   EXPECT_EQ(TYPE_UNIT, result.return_type);
+}
+
+UTEST_F(semantic_functions, calls_later_global_function_from_nested_scope) {
+  AstNode argument = {.type = AST_NODE_LITERAL, .data_type = TYPE_INT};
+  AstListItem argument_item = {.node = &argument};
+  AstNode call = {
+      .type = AST_NODE_CALL,
+      .data.Call = {.func_name = "test_target",
+                    .args = {.first = &argument_item,
+                             .last = &argument_item, .count = 1}}};
+  AstListItem call_item = {.node = &call};
+  AstNode branch = {
+      .type = AST_NODE_BLOCK,
+      .data.Block.branch_list = {.first = &call_item, .last = &call_item,
+                                 .count = 1}};
+  AstNode condition = {
+      .type = AST_NODE_BINARY_OP,
+      .data.BinaryOp = {.op = TOKEN_EQ, .left_branch = &argument,
+                        .right_branch = &argument}};
+  AstNode empty = {.type = AST_NODE_BLOCK};
+  AstNode conditional = {
+      .type = AST_NODE_IF,
+      .data.IfStmt = {.condition = &condition, .if_branch = &branch,
+                      .else_branch = &empty}};
+  AstListItem statement = {.node = &conditional};
+  AstNode body = {
+      .type = AST_NODE_BLOCK,
+      .data.Block.branch_list = {.first = &statement, .last = &statement,
+                                 .count = 1}};
+  AstNode caller = {
+      .type = AST_NODE_FUNC_DEF,
+      .data.FuncDef = {.name = "test_caller", .return_type = TYPE_UNIT,
+                       .is_main = true, .body = &body}};
+  AstNode parameter = {.type = AST_NODE_PARAM, .data_type = TYPE_DOUBLE,
+                        .data.Param.name = "value"};
+  AstListItem parameter_item = {.node = &parameter};
+  AstListItem result_item = {.node = &argument};
+  AstNode target_body = {
+      .type = AST_NODE_BLOCK,
+      .data.Block.branch_list = {.first = &result_item, .last = &result_item,
+                                 .count = 1}};
+  AstNode target = {
+      .type = AST_NODE_FUNC_DEF,
+      .data.FuncDef = {.name = "test_target", .return_type = TYPE_INT,
+                       .params = {.first = &parameter_item,
+                                  .last = &parameter_item, .count = 1},
+                       .body = &target_body}};
+  AstListItem functions[] = {{.node = &caller, .next = &functions[1]},
+                             {.node = &target}};
+  utest_fixture->program.data.Program.body =
+      (AstList){.first = functions, .last = &functions[1], .count = 2};
+
+  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
+
+  EXPECT_EQ(TYPE_INT, call.data_type);
+  EXPECT_EQ(TYPE_INT, argument.data_type);
+  EXPECT_EQ((size_t)0, utest_fixture->table->scopes->top);
+  FunctionSymbol found;
+  ASSERT_TRUE(symtable_query_function(utest_fixture->table, "test_target", &found));
+  EXPECT_EQ(TYPE_INT, found.return_type);
+  ASSERT_EQ((uint32_t)1, found.params_count);
+  EXPECT_EQ(TYPE_DOUBLE, found.params_types[0]);
 }
 
 /* Exhaust the current chunk without relying on its size or alignment. */
@@ -278,7 +365,7 @@ static void exhaust_semantic_arena(Arena* arena) {
   } while (block != NULL);
 }
 
-UTEST_F(semantic_functions, symbol_allocation_failure_leaves_function_unregistered) {
+UTEST_F(semantic_functions, symbol_allocation_failure_reports_internal_error) {
   AstNode function = {.type = AST_NODE_FUNC_DEF,
                       .data.FuncDef = {.name = "test_alloc"}};
   AstListItem item = {.node = &function};
@@ -286,19 +373,8 @@ UTEST_F(semantic_functions, symbol_allocation_failure_leaves_function_unregister
       (AstList){.first = &item, .last = &item, .count = 1};
   exhaust_semantic_arena(utest_fixture->ast.arena);
 
-  test_fail_malloc_after(0);
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-  test_reset_failures();
-
-  EXPECT_EQ((size_t)10, utest_fixture->table->global_table->size);
-  EXPECT_EQ(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_alloc"));
-
-  /* Retrying after a transient allocation failure must still work. */
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-  EXPECT_EQ((size_t)11, utest_fixture->table->global_table->size);
-  EXPECT_NE(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_alloc"));
+  expect_semantic_error(utest_result, &utest_fixture->ast, utest_fixture->table,
+                        ERR_COMPILER_INTERNAL, 0);
 }
 
 #if SIZE_MAX > UINT32_MAX
@@ -311,18 +387,14 @@ UTEST_F(semantic_functions, rejects_parameter_count_that_cannot_fit_symbol) {
   utest_fixture->program.data.Program.body =
       (AstList){.first = &item, .last = &item, .count = 1};
 
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-
-  EXPECT_EQ((size_t)10, utest_fixture->table->global_table->size);
-  EXPECT_EQ(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_overflow"));
+  expect_semantic_error(utest_result, &utest_fixture->ast, utest_fixture->table,
+                        ERR_COMPILER_INTERNAL, SIZE_MAX);
 }
 #endif
 
-UTEST_F(semantic_functions, parameter_allocation_failure_leaves_function_unregistered) {
-  /* Each parameter buffer exceeds a default arena chunk. The name and the
-   * first buffer succeed; the second buffer allocation fails. No parameter
-   * nodes are needed because registration must stop before visiting them. */
+UTEST_F(semantic_functions, parameter_allocation_failure_reports_internal_error) {
+  /* The codegen name succeeds; allocating a large arena chunk for parameter
+   * types fails before registration visits any parameter nodes. */
   AstNode function = {.type = AST_NODE_FUNC_DEF,
                       .data.FuncDef = {.name = "test_params",
                                        .params.count = 64 * 1024}};
@@ -334,19 +406,11 @@ UTEST_F(semantic_functions, parameter_allocation_failure_leaves_function_unregis
   ASSERT_NE(NULL, storage);
   arena_reset(utest_fixture->ast.arena);
 
-  test_fail_malloc_after(2);
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-  test_reset_failures();
-  utest_fixture->unregistered_name = storage->normalized_name;
-
-  ASSERT_NE(NULL, storage->normalized_name);
-  EXPECT_EQ(NULL, storage->params_types);
-  EXPECT_EQ((size_t)10, utest_fixture->table->global_table->size);
-  EXPECT_EQ(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_params"));
+  expect_semantic_error(utest_result, &utest_fixture->ast, utest_fixture->table,
+                        ERR_COMPILER_INTERNAL, 1);
 }
 
-UTEST_F(semantic_functions, table_growth_failure_preserves_existing_symbols) {
+UTEST_F(semantic_functions, table_growth_failure_reports_internal_error) {
   /* Register builtins first, then reach the global table's growth threshold.
    * Re-registering existing builtins does not allocate or resize the table. */
   semantic_analyze(&utest_fixture->ast, utest_fixture->table);
@@ -364,25 +428,11 @@ UTEST_F(semantic_functions, table_growth_failure_preserves_existing_symbols) {
       arena_alloc(utest_fixture->ast.arena, sizeof(*storage));
   ASSERT_NE(NULL, storage);
   arena_reset(utest_fixture->ast.arena);
-  size_t capacity = utest_fixture->table->global_table->capacity;
-
-  test_fail_malloc_after(1);  // Codegen name succeeds, table growth fails.
-  semantic_analyze(&utest_fixture->ast, utest_fixture->table);
-  test_reset_failures();
-  utest_fixture->unregistered_name = storage->normalized_name;
-
-  EXPECT_EQ((size_t)12, utest_fixture->table->global_table->size);
-  EXPECT_EQ(capacity, utest_fixture->table->global_table->capacity);
-  EXPECT_EQ(NULL, ht_search(utest_fixture->table->global_table,
-                           "func$test_growth"));
-  HashTableSlot* existing =
-      ht_search(utest_fixture->table->global_table, "sentinel_a");
-  ASSERT_NE(NULL, existing);
-  EXPECT_EQ(&sentinel, existing->value);
-  FunctionSymbol builtin;
-  ASSERT_TRUE(symtable_query_global_function(utest_fixture->table, "print",
-                                             &builtin));
-  EXPECT_EQ(TYPE_UNIT, builtin.return_type);
+  ASSERT_EQ((size_t)12, utest_fixture->table->global_table->size);
+  /* The codegen name and missing-function lookup name succeed; growing the
+   * hash table fails. */
+  expect_semantic_error(utest_result, &utest_fixture->ast, utest_fixture->table,
+                        ERR_COMPILER_INTERNAL, 2);
 }
 
 static void check_redefinition(int* utest_result,

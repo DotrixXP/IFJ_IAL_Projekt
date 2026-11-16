@@ -185,17 +185,23 @@ UTEST_F(symtable_symbols, global_functions_preserve_fields_and_lookup_precedence
   SymTable* table = utest_fixture->table;
   check_function_lookup(utest_result, table, table->global_table,
                         symtable_insert_global_function,
-                        symtable_query_global_function);
+                        symtable_query_function);
 }
 
-UTEST_F(symtable_symbols, local_functions_preserve_fields_and_lookup_precedence) {
+UTEST_F(symtable_symbols, functions_use_global_storage_with_variable_scope_open) {
   SymTable* table = utest_fixture->table;
   ASSERT_TRUE(symtable_enter_new_scope(table));
+  VariableSymbol variable = {.type = TYPE_INT,
+                             .name = "calculate",
+                             .normalized_name = "calculate$1"};
+  ASSERT_TRUE(symtable_insert_variable(table, &variable));
   StackItem scope;
   ASSERT_TRUE(stack_peek(table->scopes, &scope));
-  check_function_lookup(utest_result, table, scope.type.table_value,
-                        symtable_insert_function, symtable_query_function);
-  EXPECT_EQ((size_t)0, table->global_table->size);
+  check_function_lookup(utest_result, table, table->global_table,
+                        symtable_insert_global_function,
+                        symtable_query_function);
+  EXPECT_EQ((size_t)1, scope.type.table_value->size);
+  EXPECT_EQ(&variable, ht_search(scope.type.table_value, "calculate")->value);
 }
 
 UTEST_F(symtable_symbols, variables_preserve_fields_and_lookup_by_source_name) {
@@ -246,17 +252,11 @@ UTEST_F(symtable_symbols, variables_preserve_fields_and_lookup_by_source_name) {
 
 static void expect_local_operations_rejected(int* utest_result,
                                              SymTable* table) {
-  FunctionSymbol function = {.return_type = TYPE_BOOL,
-                             .name = "f", .normalized_name = "func$f"};
   VariableSymbol variable = {.type = TYPE_STRING,
                              .name = "v", .normalized_name = "v$1"};
-  FunctionSymbol out_function = function;
   VariableSymbol out_variable = variable;
-  EXPECT_FALSE(symtable_insert_function(table, &function));
   EXPECT_FALSE(symtable_insert_variable(table, &variable));
-  EXPECT_FALSE(symtable_query_function(table, "f", &out_function));
   EXPECT_FALSE(symtable_query_variable(table, "v", &out_variable));
-  expect_function(utest_result, &function, &out_function);
   expect_variable(utest_result, &variable, &out_variable);
 }
 
@@ -275,10 +275,6 @@ UTEST_F(symtable_symbols, nested_scopes_restore_outer_symbols_when_left) {
   SymTable* table = utest_fixture->table;
   FunctionSymbol global = {.return_type = TYPE_UNIT,
                            .name = "global", .normalized_name = "func$global"};
-  FunctionSymbol outer = {.return_type = TYPE_INT,
-                          .name = "f", .normalized_name = "func$f"};
-  FunctionSymbol inner = {.return_type = TYPE_STRING,
-                          .name = "f", .normalized_name = "func$f"};
   VariableSymbol outer_var = {.type = TYPE_INT,
                               .name = "x", .normalized_name = "x$2"};
   VariableSymbol inner_var = {.type = TYPE_DOUBLE,
@@ -288,31 +284,30 @@ UTEST_F(symtable_symbols, nested_scopes_restore_outer_symbols_when_left) {
 
   ASSERT_TRUE(symtable_insert_global_function(table, &global));
   ASSERT_TRUE(symtable_enter_new_scope(table));
-  ASSERT_TRUE(symtable_insert_function(table, &outer));
   ASSERT_TRUE(symtable_insert_variable(table, &outer_var));
+  ASSERT_TRUE(symtable_query_function(table, "global", &out_function));
+  expect_function(utest_result, &global, &out_function);
   ASSERT_TRUE(symtable_enter_new_scope(table));
-  /* Local queries currently search only the current scope. */
-  EXPECT_FALSE(symtable_query_function(table, "f", &out_function));
+  /* Variable queries search the current scope; functions remain global. */
   EXPECT_FALSE(symtable_query_variable(table, "x", &out_variable));
-  EXPECT_FALSE(symtable_query_function(table, "global", &out_function));
-  ASSERT_TRUE(symtable_insert_function(table, &inner));
+  EXPECT_EQ(&outer_var, symtable_lookup_variable(table, "x"));
+  ASSERT_TRUE(symtable_query_function(table, "global", &out_function));
+  expect_function(utest_result, &global, &out_function);
   ASSERT_TRUE(symtable_insert_variable(table, &inner_var));
-  ASSERT_TRUE(symtable_query_function(table, "f", &out_function));
-  expect_function(utest_result, &inner, &out_function);
   ASSERT_TRUE(symtable_query_variable(table, "x", &out_variable));
   expect_variable(utest_result, &inner_var, &out_variable);
 
   symtable_leave_scope(table);
   EXPECT_EQ((size_t)1, table->scopes->top);
-  ASSERT_TRUE(symtable_query_function(table, "f", &out_function));
-  expect_function(utest_result, &outer, &out_function);
+  ASSERT_TRUE(symtable_query_function(table, "global", &out_function));
+  expect_function(utest_result, &global, &out_function);
   ASSERT_TRUE(symtable_query_variable(table, "x", &out_variable));
   expect_variable(utest_result, &outer_var, &out_variable);
   symtable_leave_scope(table);
   symtable_leave_scope(table);
   EXPECT_EQ((size_t)0, table->scopes->top);
   expect_local_operations_rejected(utest_result, table);
-  ASSERT_TRUE(symtable_query_global_function(table, "global", &out_function));
+  ASSERT_TRUE(symtable_query_function(table, "global", &out_function));
   expect_function(utest_result, &global, &out_function);
 }
 
@@ -435,9 +430,8 @@ static void check_failed_function_lookup(int* utest_result, SymTable* table,
 
 UTEST_F(symtable_symbols, failed_lookup_name_generation_preserves_output) {
   SymTable* table = utest_fixture->table;
+  check_failed_function_lookup(utest_result, table, symtable_query_function);
   ASSERT_TRUE(symtable_enter_new_scope(table));
-  check_failed_function_lookup(utest_result, table,
-                               symtable_query_global_function);
   check_failed_function_lookup(utest_result, table, symtable_query_function);
 }
 
@@ -489,24 +483,18 @@ UTEST_F(symtable_symbols, fallback_queries_release_temporary_names) {
   FunctionSymbol function = {.name = "f", .normalized_name = "func$f"};
   VariableSymbol variable = {.name = "v", .normalized_name = "v$17"};
   ASSERT_TRUE(symtable_insert_global_function(table, &function));
-  ASSERT_TRUE(symtable_insert_function(table, &function));
   ASSERT_TRUE(symtable_insert_variable(table, &variable));
   FunctionSymbol out_function;
   VariableSymbol out_variable;
   test_start_allocation_tracking();
-  bool global_found = symtable_query_global_function(table, "f", &out_function);
-  bool local_found = symtable_query_function(table, "f", &out_function);
+  bool function_found = symtable_query_function(table, "f", &out_function);
   bool variable_found = symtable_query_variable(table, "v", &out_variable);
-  bool missing_global = symtable_query_global_function(table, "missing",
-                                                      &out_function);
-  bool missing_local = symtable_query_function(table, "missing", &out_function);
+  bool missing_function = symtable_query_function(table, "missing", &out_function);
   bool missing_variable = symtable_query_variable(table, "missing", &out_variable);
   size_t live = test_stop_allocation_tracking();
-  EXPECT_TRUE(global_found);
-  EXPECT_TRUE(local_found);
+  EXPECT_TRUE(function_found);
   EXPECT_TRUE(variable_found);
-  EXPECT_FALSE(missing_global);
-  EXPECT_FALSE(missing_local);
+  EXPECT_FALSE(missing_function);
   EXPECT_FALSE(missing_variable);
   EXPECT_EQ((size_t)0, live);
 }
@@ -531,13 +519,9 @@ UTEST_F(symtable_symbols, insertion_reports_hash_table_growth_failure) {
   bool global_inserted = symtable_insert_global_function(table, &function);
   test_reset_failures();
   test_fail_malloc_after(0);
-  bool local_inserted = symtable_insert_function(table, &function);
-  test_reset_failures();
-  test_fail_malloc_after(0);
   bool variable_inserted = symtable_insert_variable(table, &variable);
   test_reset_failures();
   EXPECT_FALSE(global_inserted);
-  EXPECT_FALSE(local_inserted);
   EXPECT_FALSE(variable_inserted);
   for (size_t j = 0; j < 2; j++) {
     EXPECT_EQ((size_t)12, targets[j]->size);
@@ -550,7 +534,6 @@ UTEST_F(symtable_symbols, insertion_reports_hash_table_growth_failure) {
     }
   }
   ASSERT_TRUE(symtable_insert_global_function(table, &function));
-  ASSERT_TRUE(symtable_insert_function(table, &function));
   ASSERT_TRUE(symtable_insert_variable(table, &variable));
 }
 

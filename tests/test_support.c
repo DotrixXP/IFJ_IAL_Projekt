@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#include "arena.h"
 #include "dynamic_string.h"
 #include "stack.h"
 
@@ -22,6 +23,7 @@ typedef struct {
 } Failure;
 
 static Failure malloc_failure;
+static Failure arena_failure;
 static Failure realloc_failure;
 static Failure append_failure;
 static Failure stack_peek_failure;
@@ -87,6 +89,10 @@ void test_fail_malloc_after(size_t successful_calls) {
   malloc_failure = (Failure){true, successful_calls};
 }
 
+void test_fail_arena_after(size_t successful_calls) {
+  arena_failure = (Failure){true, successful_calls};
+}
+
 void test_fail_realloc_after(size_t successful_calls) {
   realloc_failure = (Failure){true, successful_calls};
 }
@@ -105,6 +111,7 @@ void test_fail_snprintf_after(size_t successful_calls) {
 
 void test_reset_failures(void) {
   malloc_failure = (Failure){0};
+  arena_failure = (Failure){0};
   realloc_failure = (Failure){0};
   append_failure = (Failure){0};
   stack_peek_failure = (Failure){0};
@@ -112,6 +119,7 @@ void test_reset_failures(void) {
 }
 
 void* __real_malloc(size_t size);
+void* __real_arena_alloc(Arena* arena, size_t size);
 void* __real_calloc(size_t count, size_t size);
 void* __real_realloc(void* pointer, size_t size);
 void __real_free(void* pointer);
@@ -122,6 +130,10 @@ void* __wrap_malloc(size_t size) {
   void* pointer = should_fail(&malloc_failure) ? NULL : __real_malloc(size);
   track_allocation(pointer);
   return pointer;
+}
+
+void* __wrap_arena_alloc(Arena* arena, size_t size) {
+  return should_fail(&arena_failure) ? NULL : __real_arena_alloc(arena, size);
 }
 
 void* __wrap_calloc(size_t count, size_t size) {
