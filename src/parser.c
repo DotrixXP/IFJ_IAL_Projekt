@@ -4,12 +4,13 @@
 // Standard: C99
 // Implementation of parser LL table
 
+#include "parser.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "arena.h"
 #include "ast.h"
 #include "error_handler.h"
 #include "parser_private.h"
@@ -30,17 +31,17 @@ static DataType parse_type_opt(Parser* parser);
 static void parse_args(Parser* parser, AstList* args);
 static void parse_arg_list(Parser* parser, AstList* args);
 static AstNode* parse_block(Parser* parser);
-static void parse_statement(Parser* parser);
-static void parse_statement_list(Parser* parser);
-static void parse_simple_stmt(Parser* parser);
+static void parse_statement(Parser* parser, AstList* list);
+static void parse_statement_list(Parser* parser, AstList* list);
+static AstNode* parse_simple_stmt(Parser* parser);
 static void parse_line_end(Parser* parser);
-static void parse_var_def(Parser* parser);
-static void parse_mutability(Parser* parser);
-static void parse_assignment(Parser* parser);
-static void parse_return(Parser* parser);
-static void parse_expr_opt(Parser* parser);
-static void parse_if(Parser* parser);
-static void parse_while(Parser* parser);
+static AstNode* parse_var_def(Parser* parser);
+static bool parse_mutability(Parser* parser);
+static AstNode* parse_assignment(Parser* parser);
+static AstNode* parse_return(Parser* parser);
+static AstNode* parse_expr_opt(Parser* parser);
+static AstNode* parse_if(Parser* parser);
+static AstNode* parse_while(Parser* parser);
 
 const char* token_type_to_str(TokenType type) {
   // No default branch: -Wswitch then reports any TokenType missing here.
@@ -138,14 +139,16 @@ __attribute__((noreturn))
 #endif
 static void
 syntax_error(Parser* parser, const char* expected) {
-  char buff[128];
-  snprintf(buff, sizeof(buff), "%lu:%lu: Expected %s, got %s ",
+  const char* identifier = "";
+  if (parser->current.type == TOKEN_IDENTIFIER &&
+      parser->current.value.str_value != NULL) {
+    identifier = parser->current.value.str_value;
+  }
+  char buff[512];
+  snprintf(buff, sizeof(buff), "%lu:%lu: Expected %s, got %s %s",
            (unsigned long)parser->current.line,
            (unsigned long)parser->current.horizontal_pos, expected,
-           token_type_to_str(parser->current.type));
-  if (parser->current.type == TOKEN_IDENTIFIER) {
-    strcat(buff, parser->current.value.str_value);
-  }
+           token_type_to_str(parser->current.type), identifier);
   error_exit(ERR_SYNTAX, buff);
 }
 
@@ -261,7 +264,7 @@ static AstNode* parse_prog(Parser* parser) {
       parser_expect(parser, TOKEN_EOL);
       AstList func_list = {0};
       parse_top_func_list(parser, &func_list);
-      parser_expect(parser, TOKEN_EOF);
+      parser_check(parser, TOKEN_EOF);
       AstNode* prog = ast_create_program(parser->ast, &func_list);
       if (prog == NULL) {
         error_exit(ERR_COMPILER_INTERNAL, "Failed to create program node.");
@@ -388,7 +391,7 @@ static void parse_params(Parser* parser, AstList* params) {
     case TOKEN_IDENTIFIER: {
       AstNode* param = parse_param(parser);
       if (!ast_list_append(parser->ast, params, param)) {
-        error_exit(ERR_COMPILER_INTERNAL, "Fialed to append a param node.");
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a param node.");
       }
       parse_param_list(parser, params);
     }
@@ -401,7 +404,6 @@ static void parse_params(Parser* parser, AstList* params) {
 
 static AstNode* parse_param(Parser* parser) {
   if (parser->current.type == TOKEN_IDENTIFIER) {
-    parser_check(parser, TOKEN_IDENTIFIER);
     Token id = token_save(parser);
     parser_next(parser);
     parser_expect(parser, TOKEN_COLON);
@@ -414,4 +416,305 @@ static AstNode* parse_param(Parser* parser) {
     return param;
   }
   syntax_error(parser, "identifier");
+}
+
+static DataType parse_type(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_KW_INT:
+      parser_expect(parser, TOKEN_KW_INT);
+      return TYPE_INT;
+    case TOKEN_KW_DOUBLE:
+      parser_expect(parser, TOKEN_KW_DOUBLE);
+      return TYPE_DOUBLE;
+    case TOKEN_KW_STRING:
+      parser_expect(parser, TOKEN_KW_STRING);
+      return TYPE_STRING;
+    case TOKEN_KW_UNIT:
+      parser_expect(parser, TOKEN_KW_UNIT);
+      return TYPE_UNIT;
+    default:
+      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit'");
+  }
+}
+
+static void parse_param_list(Parser* parser, AstList* params) {
+  switch (parser->current.type) {
+    case TOKEN_COMMA:
+      parser_expect(parser, TOKEN_COMMA);
+      parse_params(parser, params);
+    case TOKEN_RPAREN:
+      return;
+    default:
+      syntax_error(parser, "',' or ')'");
+  }
+}
+
+static DataType parse_type_opt(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_COLON:
+      parser_expect(parser, TOKEN_COLON);
+      return parse_type(parser);
+    case TOKEN_ASSIGN:
+      return TYPE_UNKNOWN;
+    default:
+      syntax_error(parser, "':' or '='");
+  }
+}
+
+static AstNode* parse_block(Parser* parser) {
+  if (parser->current.type == TOKEN_INDENT) {
+    parser_expect(parser, TOKEN_INDENT);
+    AstList list = {0};
+    parse_statement(parser, &list);
+    parse_statement_list(parser, &list);
+    parser_expect(parser, TOKEN_DEDENT);
+    AstNode* block = ast_create_block(parser->ast, &list);
+    if (block == NULL) {
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to create a block node");
+    }
+    return block;
+  }
+  syntax_error(parser, "indent");
+}
+
+static void parse_statement(Parser* parser, AstList* list) {
+  switch (parser->current.type) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_LPAREN:
+    case TOKEN_KW_VAR:
+    case TOKEN_KW_VAL:
+    case TOKEN_KW_RETURN:
+    case TOKEN_LIT_INT:
+    case TOKEN_LIT_DOUBLE:
+    case TOKEN_LIT_STRING:
+    case TOKEN_MINUS: {
+      AstNode* stmt = parse_simple_stmt(parser);
+      parse_line_end(parser);
+      if (!ast_list_append(parser->ast, list, stmt)) {
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a statement node.");
+      }
+      return;
+    }
+    case TOKEN_KW_IF: {
+      AstNode* if_node = parse_if(parser);
+      if (!ast_list_append(parser->ast, list, if_node)) {
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a if node.");
+      }
+      return;
+    }
+    case TOKEN_KW_WHILE: {
+      AstNode* while_node = parse_while(parser);
+      if (!ast_list_append(parser->ast, list, while_node)) {
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a while node.");
+      }
+      return;
+    }
+    default:
+      syntax_error(parser,
+                   "identifier or '(' or 'var' or 'val' or 'return' or 'if' or "
+                   "'while' or Int literal or Double literal or String literal "
+                   "or '-'");
+  }
+}
+
+static void parse_statement_list(Parser* parser, AstList* list) {
+  switch (parser->current.type) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_LPAREN:
+    case TOKEN_KW_VAR:
+    case TOKEN_KW_VAL:
+    case TOKEN_KW_RETURN:
+    case TOKEN_KW_IF:
+    case TOKEN_KW_WHILE:
+    case TOKEN_LIT_INT:
+    case TOKEN_LIT_DOUBLE:
+    case TOKEN_LIT_STRING:
+    case TOKEN_MINUS:
+      parse_statement(parser, list);
+      parse_statement_list(parser, list);
+    case TOKEN_DEDENT:
+      return;
+    default:
+      syntax_error(parser,
+                   "identifier or '(' or dedent or 'var' or 'val' or 'return' "
+                   "or 'if' or 'while' or Int literal or Double literal or "
+                   "String literal or '-'");
+  }
+}
+
+static AstNode* parse_simple_stmt(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_KW_VAR:
+    case TOKEN_KW_VAL:
+      return parse_var_def(parser);
+    case TOKEN_IDENTIFIER:
+      if (parser_peek(parser).type == TOKEN_ASSIGN) {
+        return parse_assignment(parser);
+      }
+      /* fall through */
+    case TOKEN_LPAREN:
+    case TOKEN_LIT_INT:
+    case TOKEN_LIT_DOUBLE:
+    case TOKEN_LIT_STRING:
+    case TOKEN_MINUS:
+      return parse_expr(parser);
+    case TOKEN_KW_RETURN:
+      return parse_return(parser);
+    default:
+      syntax_error(parser,
+                   "identifier or '(' or 'var' or 'val' or 'return' or Int "
+                   "literal or Double literal or String literal or '-'");
+  }
+}
+
+static void parse_line_end(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_EOL:
+      parser_expect(parser, TOKEN_EOL);
+      return;
+    case TOKEN_SEMICOLON:
+      parser_expect(parser, TOKEN_SEMICOLON);
+      parse_eol_opt(parser);
+      return;
+    default:
+      syntax_error(parser, "end of line or ';'");
+  }
+}
+
+static AstNode* parse_var_def(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_KW_VAR:
+    case TOKEN_KW_VAL: {
+      bool mutable = parse_mutability(parser);
+      parser_check(parser, TOKEN_IDENTIFIER);
+      Token id = token_save(parser);
+      parser_next(parser);
+      DataType type = parse_type_opt(parser);
+      parser_expect(parser, TOKEN_ASSIGN);
+      AstNode* expr = parse_expr(parser);
+      AstNode* node =
+          ast_create_var_decl(parser->ast, &id, type, mutable, expr);
+      if (node == NULL) {
+        error_exit(ERR_COMPILER_INTERNAL,
+                   "Failed to create a variable definition node.");
+      }
+      token_free(&id);
+      return node;
+    }
+    default:
+      syntax_error(parser, "'var' or 'val'");
+  }
+}
+
+static bool parse_mutability(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_KW_VAR:
+      parser_expect(parser, TOKEN_KW_VAR);
+      return true;
+    case TOKEN_KW_VAL:
+      parser_expect(parser, TOKEN_KW_VAL);
+      return false;
+    default:
+      syntax_error(parser, "'var' or 'val'");
+  }
+}
+
+static AstNode* parse_assignment(Parser* parser) {
+  if (parser->current.type == TOKEN_IDENTIFIER) {
+    Token id = token_save(parser);
+    parser_next(parser);
+    parser_expect(parser, TOKEN_ASSIGN);
+    AstNode* expr = parse_expr(parser);
+    AstNode* node = ast_create_assignment(parser->ast, &id, expr);
+    if (node == NULL) {
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to create a assignment node.");
+    }
+    token_free(&id);
+    return node;
+  }
+  syntax_error(parser, "identifier");
+}
+
+static AstNode* parse_return(Parser* parser) {
+  if (parser->current.type == TOKEN_KW_RETURN) {
+    Token ret = token_save(parser);
+    parser_next(parser);
+    AstNode* expr_opt = parse_expr_opt(parser);
+    AstNode* node = ast_create_return(parser->ast, &ret, expr_opt);
+    if (node == NULL) {
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to create a return node.");
+    }
+    token_free(&ret);
+    return node;
+  }
+  syntax_error(parser, "'return'");
+}
+
+static AstNode* parse_expr_opt(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_LPAREN:
+    case TOKEN_LIT_INT:
+    case TOKEN_LIT_DOUBLE:
+    case TOKEN_LIT_STRING:
+    case TOKEN_MINUS:
+      return parse_expr(parser);
+
+    case TOKEN_EOL:
+    case TOKEN_SEMICOLON:
+      return NULL;
+    default:
+      syntax_error(parser,
+                   "identifier or '(' or Int literal or Double literal or "
+                   "String literal or '-' or end of line or ';'");
+  }
+}
+
+static AstNode* parse_if(Parser* parser) {
+  if (parser->current.type == TOKEN_KW_IF) {
+    Token if_token = token_save(parser);
+    parser_next(parser);
+    AstNode* condition = parse_expr(parser);
+    parser_expect(parser, TOKEN_KW_THEN);
+    parser_expect(parser, TOKEN_EOL);
+    AstNode* if_branch = parse_block(parser);
+    parser_expect(parser, TOKEN_KW_ELSE);
+    parser_expect(parser, TOKEN_EOL);
+    AstNode* else_branch = parse_block(parser);
+    AstNode* node = ast_create_if(parser->ast, &if_token, condition, if_branch,
+                                  else_branch);
+    if (node == NULL) {
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to create a if node.");
+    }
+    token_free(&if_token);
+    return node;
+  }
+  syntax_error(parser, "'if'");
+}
+
+static AstNode* parse_while(Parser* parser) {
+  if (parser->current.type == TOKEN_KW_WHILE) {
+    Token wh_token = token_save(parser);
+    parser_next(parser);
+    AstNode* condition = parse_expr(parser);
+    parser_expect(parser, TOKEN_KW_DO);
+    parser_expect(parser, TOKEN_EOL);
+    AstNode* body = parse_block(parser);
+    AstNode* node = ast_create_while(parser->ast, &wh_token, condition, body);
+    if (node == NULL) {
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to create a while node.");
+    }
+    token_free(&wh_token);
+    return node;
+  }
+  syntax_error(parser, "'while'");
+}
+
+AstNode* parse_program(Ast* ast) {
+  Parser parser = {0};
+  parser.ast = ast;
+  parser_next(&parser);
+  AstNode* root = parse_prog(&parser);
+  parser.ast->root = root;
+  return root;
 }
