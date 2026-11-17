@@ -78,6 +78,11 @@ static AstNode* sem_function(SemanticCase* c, char* name, DataType type) {
   return function;
 }
 
+static void sem_ensure_main(SemanticCase* c) {
+  AstNode* main_fn = sem_function(c, "case_main", TYPE_UNIT);
+  main_fn->data.FuncDef.is_main = true;
+}
+
 static void sem_init(SemanticCase* c, DataType return_type) {
   *c = (SemanticCase){0};
   bool initialized = ast_init(&c->ast, 0);
@@ -88,16 +93,13 @@ static void sem_init(SemanticCase* c, DataType return_type) {
   c->entry = sem_function(c, "case_entry", return_type);
   c->entry->data.FuncDef.is_main = return_type == TYPE_UNIT;
   c->body = c->entry->data.FuncDef.body;
+  if (return_type != TYPE_UNIT) {
+    sem_ensure_main(c);
+  }
 }
 
 static void sem_destroy(SemanticCase* c) {
   test_reset_failures();
-  for (size_t i = 0; i < c->table->global_table->capacity; i++) {
-    HashTableSlot* slot = &c->table->global_table->slots[i];
-    if (slot->status == SLOT_OCCUPIED &&
-        strncmp(slot->key, "func$case_", 10) == 0)
-      free(slot->key);
-  }
   symtable_free(c->table);
   ast_destroy(&c->ast);
 }
@@ -153,6 +155,10 @@ static AstNode* sem_return(SemanticCase* c, AstNode* value) {
 
 static AstNode* sem_param(SemanticCase* c, AstNode* function, char* name,
                           DataType type) {
+  if (function == c->entry && function->data.FuncDef.is_main) {
+    function->data.FuncDef.is_main = false;
+    sem_ensure_main(c);
+  }
   AstNode* node = sem_node(c, AST_NODE_PARAM);
   node->data_type = type;
   node->data.Param.name = name;
@@ -571,6 +577,8 @@ UTEST(semantic_analysis,
       SemanticCase c;
       sem_init(&c, TYPE_UNIT);
       AstNode* target = sem_function(&c, "case_target", TYPE_STRING);
+      sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list,
+                 sem_literal(&c, TYPE_STRING));
       sem_param(&c, target, "argument", types[t]);
       AstNode* argument = sem_literal(&c, types[v]);
       AstNode* call = sem_call(&c, "case_target", argument);
@@ -698,6 +706,7 @@ UTEST(semantic_analysis, nested_returns_keep_the_enclosing_function_context) {
       &c, TOKEN_LT, sem_literal(&c, TYPE_INT), sem_literal(&c, TYPE_INT));
   loop->data.WhileStmt.body = sem_block(&c, result);
   sem_statement(&c, loop);
+  sem_statement(&c, sem_literal(&c, TYPE_DOUBLE));
   sem_ok(utest_result, &c);
   EXPECT_EQ(TYPE_DOUBLE, result->data_type);
   EXPECT_EQ(TYPE_INT, result->data.ReturnStmt.expr->data_type);
@@ -756,12 +765,19 @@ UTEST(semantic_analysis, unresolved_equality_operands_are_rejected) {
 
 UTEST(semantic_analysis,
       registration_and_scope_allocation_failures_are_reported) {
-  const size_t failures[] = {0, 2, 3, 4, 5};
-  for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); i++) {
+  const size_t malloc_failures[] = {1, 2, 3, 4};
+  for (size_t i = 0; i < sizeof(malloc_failures) / sizeof(malloc_failures[0]);
+       i++) {
     SemanticCase c;
     sem_init(&c, TYPE_UNIT);
     sem_error(utest_result, &c, ERR_COMPILER_INTERNAL, NULL, FAIL_MALLOC,
-              failures[i]);
+              malloc_failures[i]);
+    sem_destroy(&c);
+  }
+  {
+    SemanticCase c;
+    sem_init(&c, TYPE_UNIT);
+    sem_error(utest_result, &c, ERR_COMPILER_INTERNAL, NULL, FAIL_ARENA, 1);
     sem_destroy(&c);
   }
 }
@@ -769,7 +785,7 @@ UTEST(semantic_analysis,
 UTEST(semantic_analysis,
       variable_symbol_and_name_allocation_failures_are_reported) {
   for (int parameter = 0; parameter < 2; parameter++) {
-    for (int arena = 0; arena < 2; arena++) {
+    for (int name_step = 0; name_step < 2; name_step++) {
       SemanticCase c;
       sem_init(&c, TYPE_UNIT);
       if (parameter)
@@ -777,12 +793,12 @@ UTEST(semantic_analysis,
       else
         sem_statement(&c, sem_declaration(&c, "value", TYPE_INT, true,
                                           sem_literal(&c, TYPE_INT)));
-      /* arena_alloc: function symbol, then its parameter type array (if any),
-       * then the variable symbol. malloc: registration and scope precede name.
+      /* arena_alloc: entry symbol, entry name, [entry params, case_main symbol,
+       * case_main name], variable symbol, variable codegen name.
        */
-      sem_error(utest_result, &c, ERR_COMPILER_INTERNAL, NULL,
-                arena ? FAIL_ARENA : FAIL_MALLOC,
-                arena ? (parameter ? 2 : 1) : 6);
+      size_t base = parameter ? 5 : 2;
+      sem_error(utest_result, &c, ERR_COMPILER_INTERNAL, NULL, FAIL_ARENA,
+                base + (size_t)name_step);
       sem_destroy(&c);
     }
   }
@@ -811,7 +827,7 @@ UTEST(semantic_analysis,
     sem_error(utest_result, &c, ERR_COMPILER_INTERNAL,
               "Failed to register functions",
               failure == 0 ? FAIL_MALLOC : FAIL_FORMAT,
-              failure == 0   ? 1
+              failure == 0   ? 0
               : failure == 1 ? 2
                              : 3);
     sem_destroy(&c);
@@ -905,4 +921,87 @@ UTEST(semantic_analysis, calls_reject_unresolved_parameter_signatures) {
   sem_statement(&c, sem_call(&c, "case_target", sem_literal(&c, TYPE_INT)));
   sem_reject(utest_result, &c, ERR_SEMANTIC_ARGUMENTS, "argument type");
   sem_destroy(&c);
+}
+
+UTEST(semantic_analysis, terminal_if_handles_malformed_and_empty_branches) {
+  for (int mode = 0; mode < 9; mode++) {
+    SemanticCase c;
+    bool unannotated = mode < 5;
+    sem_init(&c, TYPE_UNIT);
+    AstNode* target =
+        sem_function(&c, "case_target", unannotated ? TYPE_UNKNOWN : TYPE_INT);
+    AstNode* if_node = sem_node(&c, AST_NODE_IF);
+    if_node->data.IfStmt.condition = sem_binary(
+        &c, TOKEN_LT, sem_literal(&c, TYPE_INT), sem_literal(&c, TYPE_INT));
+    if_node->data.IfStmt.if_branch = sem_block(
+        &c, unannotated ? sem_literal(&c, TYPE_UNIT)
+                        : sem_return(&c, sem_literal(&c, TYPE_INT)));
+    switch (mode % 5) {
+      case 0:
+        if_node->data.IfStmt.else_branch = NULL;
+        break;
+      case 1:
+        if_node->data.IfStmt.else_branch = sem_block(&c, NULL);
+        break;
+      case 2:
+        if_node->data.IfStmt.else_branch =
+            sem_block(&c, sem_literal(&c, TYPE_UNIT));
+        if_node->data.IfStmt.else_branch->data.Block.branch_list.last->node =
+            NULL;
+        break;
+      case 3:
+        if_node->data.IfStmt.else_branch = sem_literal(&c, TYPE_UNIT);
+        break;
+      default:
+        if_node->data.IfStmt.else_branch =
+            sem_block(&c, sem_literal(&c, TYPE_INT));
+        break;
+    }
+    sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list, if_node);
+    if (mode < 3) {
+      sem_ok(utest_result, &c);
+      EXPECT_EQ(TYPE_UNIT, target->data.FuncDef.return_type);
+    } else {
+      sem_reject(utest_result, &c, ERR_SEMANTIC_TYPES, NULL);
+    }
+    sem_destroy(&c);
+  }
+}
+
+UTEST(semantic_analysis, unannotated_function_rejects_unknown_result) {
+  SemanticCase c;
+  sem_init(&c, TYPE_UNIT);
+  AstNode* target = sem_function(&c, "case_target", TYPE_UNKNOWN);
+  sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list,
+             sem_literal(&c, TYPE_UNKNOWN));
+  sem_reject(utest_result, &c, ERR_SEMANTIC_TYPES,
+             "Cannot infer valid return type");
+  sem_destroy(&c);
+}
+
+UTEST(semantic_analysis,
+      forward_call_handles_scope_allocation_and_subtree_failures) {
+  {
+    SemanticCase c;
+    sem_init(&c, TYPE_UNIT);
+    sem_statement(&c, sem_call(&c, "case_target", NULL));
+    AstNode* target = sem_function(&c, "case_target", TYPE_UNKNOWN);
+    sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list,
+               sem_literal(&c, TYPE_INT));
+    sem_error(utest_result, &c, ERR_COMPILER_INTERNAL,
+              "Failed to create new scope for function call", FAIL_MALLOC, 7);
+    sem_destroy(&c);
+  }
+  {
+    SemanticCase c;
+    sem_init(&c, TYPE_UNIT);
+    sem_statement(&c, sem_call(&c, "case_target", NULL));
+    AstNode* target = sem_function(&c, "case_target", TYPE_UNKNOWN);
+    AstNode* missing = sem_node(&c, AST_NODE_FUNC_DEF);
+    missing->data.FuncDef.name = "case_unregistered";
+    sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list, missing);
+    sem_reject(utest_result, &c, ERR_COMPILER_INTERNAL,
+               "Failed to analyze AST tree");
+    sem_destroy(&c);
+  }
 }

@@ -22,64 +22,74 @@ static bool register_builtin_functions(SymTable* symtable) {
        .normalized_name = "func$print",
        .params_count = 1,
        .params_types = any_param,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_STRING,
        .name = "readLine",
        .normalized_name = "func$readLine",
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_INT,
        .name = "readInt",
        .normalized_name = "func$readInt",
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_DOUBLE,
        .name = "readDouble",
        .normalized_name = "func$readDouble",
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_STRING,
        .name = "toStr",
        .normalized_name = "func$toStr",
        .params_count = 1,
        .params_types = any_param,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_INT,
        .name = "toInt",
        .normalized_name = "func$toInt",
        .params_count = 1,
        .params_types = double_param,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_INT,
        .name = "strLength",
        .normalized_name = "func$strLength",
        .params_count = 1,
        .params_types = string_param,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_STRING,
        .name = "subStr",
        .normalized_name = "func$subStr",
        .params_count = 3,
        .params_types = substring_params,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_INT,
        .name = "ord",
        .normalized_name = "func$ord",
        .params_count = 2,
        .params_types = ord_params,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
 
       {.return_type = TYPE_STRING,
        .name = "chr",
        .normalized_name = "func$chr",
        .params_count = 1,
        .params_types = int_param,
-       .has_explicit_return_type = true},
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
   };
 
   for (size_t i = 0; i < sizeof(builtins) / sizeof(builtins[0]); i++) {
@@ -119,8 +129,8 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
       return false;
     }
 
-    // FIXME: MEMORY LEAK: normalized_name is not freed in symtable
-    char* normalized_name = make_func_codegen_name(node->data.FuncDef.name);
+    char* normalized_name =
+        arena_make_func_codegen_name(ast_tree->arena, node->data.FuncDef.name);
     if (!normalized_name) {
       return false;
     }
@@ -133,7 +143,9 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
                          .params_count = (uint32_t)par_count,
                          .params_types = NULL,
                          .has_explicit_return_type =
-                             node->data.FuncDef.return_type != TYPE_UNKNOWN};
+                             node->data.FuncDef.return_type != TYPE_UNKNOWN,
+                         .recursive_state = FUNCTION_UNVISITED,
+                         .ast_node = node};
 
     // Allocate memory for parameters
     if (par_count > 0) {
@@ -154,7 +166,6 @@ static bool register_functions(Ast* ast_tree, SymTable* symtable) {
     if (symtable_query_function(symtable, function->normalized_name,
                                 &existing_function)) {
       const char* format = "Function '%s' is already declared";
-      free(normalized_name);
       int length = snprintf(NULL, 0, format, function->name);
       if (length < 0) return false;
 
@@ -193,20 +204,44 @@ static bool declare_variable(const Ast* ast, SymTable* st, const char* name,
   if (!var) {
     return false;
   }
-  *var = (VariableSymbol){.type = type,
-                          .name = name,
-                          .normalized_name = make_var_codegen_name(name),
-                          .is_mutable = is_mutable};
+  *var = (VariableSymbol){
+      .type = type,
+      .name = name,
+      .normalized_name = arena_make_var_codegen_name(ast->arena, name),
+      .is_mutable = is_mutable};
 
   return var->normalized_name && symtable_insert_variable(st, var);
 }
 
-typedef struct {
+typedef struct FunctionContext {
   const FunctionSymbol* function;
+  const struct FunctionContext* caller;
 } FunctionContext;
 
 static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                          FunctionContext* func_ctx);
+
+static bool analyze_block_doesnt_contain_boolean(const Ast* ast,
+                                                 SymTable* symtable,
+                                                 const AstList* list,
+                                                 FunctionContext* func_ctx) {
+  for (AstListItem* item = list->first; item; item = item->next) {
+    AstNode* node = item->node;
+    if (!analyze_tree(ast, symtable, node, func_ctx)) {
+      return false;
+    }
+
+    // TODO: BOOLTHEN
+    if (node && node->data_type == TYPE_BOOL) {
+      error_handler(
+          (Error){.code = ERR_SEMANTIC_TYPES,
+                  .msg = {.is_dynamic = false,
+                          .text.constant =
+                              "Boolean value cannot be used as a statement"}});
+    }
+  }
+  return true;
+}
 
 static bool analyze_subtree(const Ast* ast, SymTable* st, const AstList* list,
                             FunctionContext* func_ctx) {
@@ -230,6 +265,70 @@ bool are_types_compatible(DataType first, DataType second) {
 
   if (first == TYPE_DOUBLE && second == TYPE_INT) {
     return true;
+  }
+
+  return false;
+}
+
+// Not for If nodes
+static DataType get_node_type(const AstNode* node) {
+  if (!node) return TYPE_UNIT;
+
+  if (node->type == AST_NODE_VAR_DECL || node->type == AST_NODE_ASSIGNMENT ||
+      node->type == AST_NODE_WHILE) {
+    return TYPE_UNIT;
+  }
+
+  return node->data_type;
+}
+
+// Does all branches end with unit type?
+static bool block_is_last_unit(const AstNode* node) {
+  if (!node) {
+    return true;
+  }
+
+  if (node->type != AST_NODE_BLOCK) {
+    return false;
+  }
+
+  if (!node->data.Block.branch_list.last) {
+    return true;
+  }
+
+  AstNode* last_node = node->data.Block.branch_list.last->node;
+  if (!last_node) {
+    return true;
+  }
+
+  if (last_node->type == AST_NODE_IF) {
+    return block_is_last_unit(last_node->data.IfStmt.if_branch) &&
+           block_is_last_unit(last_node->data.IfStmt.else_branch);
+  }
+
+  return get_node_type(last_node) == TYPE_UNIT;
+}
+
+static bool block_every_branches_have_return(const AstNode* node) {
+  if (!node) {
+    return false;
+  }
+
+  if (node->type != AST_NODE_BLOCK || !node->data.Block.branch_list.last) {
+    return false;
+  }
+
+  AstNode* last_node = node->data.Block.branch_list.last->node;
+  if (!last_node) {
+    return false;
+  }
+  if (last_node->type == AST_NODE_RETURN) {
+    return true;
+  }
+
+  if (last_node->type == AST_NODE_IF) {
+    return block_every_branches_have_return(last_node->data.IfStmt.if_branch) &&
+           block_every_branches_have_return(last_node->data.IfStmt.else_branch);
   }
 
   return false;
@@ -467,7 +566,9 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                     .text.constant = "While condition must be of type bool"}});
       }
       return analyze_tree(ast, symtable, node->data.WhileStmt.body, func_ctx);
+
     case AST_NODE_FUNC_DEF:
+      // We enter a new scope for function body
       if (!symtable_enter_new_scope(symtable)) {
         error_handler(
             (Error){.code = ERR_COMPILER_INTERNAL,
@@ -475,13 +576,25 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                             .text.constant = "Failed to enter new scope"}});
       }
 
-      FunctionSymbol function;
-      if (!symtable_query_function(symtable, node->data.FuncDef.name,
-                                   &function)) {
-        return false;  // Registrovaná funkce chybí: interní chyba.
+      // Find the function symbol
+      FunctionSymbol* function =
+          symtable_lookup_function(symtable, node->data.FuncDef.name);
+
+      if (!function) {
+        symtable_leave_scope(symtable);
+        return false;
       }
 
-      FunctionContext function_ctx = {.function = &function};
+      if (function->recursive_state == FUNCTION_VISITED) {
+        symtable_leave_scope(symtable);
+        return true;
+      }
+
+      function->recursive_state = FUNCTION_VISITING;
+
+      FunctionContext function_ctx = {.function = function, .caller = func_ctx};
+
+      // Analyzing parameters
       if (!analyze_subtree(ast, symtable, &node->data.FuncDef.params,
                            &function_ctx)) {
         error_handler(
@@ -491,6 +604,7 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                                              "parameters"}});
       }
 
+      // Analyzing function body
       AstNode* body_node = node->data.FuncDef.body;
       if ((body_node == NULL) || (body_node->type != AST_NODE_BLOCK)) {
         error_handler(
@@ -498,27 +612,132 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                     .msg = {.is_dynamic = false,
                             .text.constant = "Expected function body"}});
       } else {
-        result = analyze_subtree(
+        result = analyze_block_doesnt_contain_boolean(
             ast, symtable, &body_node->data.Block.branch_list, &function_ctx);
       }
 
+      if (!result) {
+        symtable_leave_scope(symtable);
+        return false;
+      }
+
+      // Checking for return types
+      AstNode* last_branch_node =
+          body_node->data.Block.branch_list.last
+              ? body_node->data.Block.branch_list.last->node
+              : NULL;
+
+      if (last_branch_node && last_branch_node->type == AST_NODE_IF) {
+        if (function->has_explicit_return_type) {
+          if (function->return_type != TYPE_UNIT &&
+              !block_every_branches_have_return(body_node)) {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Not all branches of the if statement "
+                                         "have a return statement"}});
+          }
+        } else {
+          if (!block_is_last_unit(body_node)) {
+            error_handler(
+                (Error){.code = ERR_SEMANTIC_TYPES,
+                        .msg = {.is_dynamic = false,
+                                .text.constant =
+                                    "Cannot infer non-unit return type from if "
+                                    "statement"}});
+          }
+          function->return_type = TYPE_UNIT;
+          node->data.FuncDef.return_type = TYPE_UNIT;
+        }
+      } else {
+        DataType last_data_type = get_node_type(last_branch_node);
+
+        // TODO: BOOLTHEN
+        if (last_data_type == TYPE_BOOL) {
+          error_handler((Error){
+              .code = ERR_SEMANTIC_TYPES,
+              .msg = {.is_dynamic = false,
+                      .text.constant = "Function cannot return a boolean "
+                                       "value"}});
+        }
+
+        if (function->has_explicit_return_type) {
+          if (!are_types_compatible(function->return_type, last_data_type) &&
+              function->return_type != TYPE_UNIT) {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Function return type does not "
+                                         "match the type of the last "
+                                         "statement in the function body"}});
+          }
+        } else {
+          if (last_data_type == TYPE_UNKNOWN) {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Cannot infer valid return type for "
+                                         "function"}});
+          }
+          function->return_type = last_data_type;
+          node->data.FuncDef.return_type = last_data_type;
+        }
+      }
+
       symtable_leave_scope(symtable);
+      function->recursive_state = FUNCTION_VISITED;
       return result;
     case AST_NODE_CALL:
       if (!analyze_subtree(ast, symtable, &node->data.Call.args, func_ctx)) {
         return false;
       }
 
-      FunctionSymbol funcSymbol;
-      if (!symtable_query_function(symtable, node->data.Call.func_name,
-                                   &funcSymbol)) {
+      FunctionSymbol* funcSymbol =
+          symtable_lookup_function(symtable, node->data.Call.func_name);
+
+      if (!funcSymbol) {
         error_handler(
             (Error){.code = ERR_SEMANTIC_UNDEF,
                     .msg = {.is_dynamic = false,
                             .text.constant = "Function is not declared"}});
       }
 
-      if (node->data.Call.args.count != funcSymbol.params_count) {
+      if(funcSymbol->recursive_state == FUNCTION_VISITING) {
+        for(const FunctionContext* ctx = func_ctx; ctx; ctx = ctx->caller) {
+          if(!ctx->function->has_explicit_return_type) {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Recursive function call to a function without explicit return type"}});
+          }
+          if(ctx->function == funcSymbol) {
+            break;
+          }
+        }
+      }
+      // Only for user functions that were not analyzed yet
+      else if(funcSymbol->recursive_state == FUNCTION_UNVISITED && funcSymbol->ast_node) {
+        Stack* current_scope = symtable->scopes;
+        
+        // We create a new stack for the function call
+        symtable->scopes = stack_init();
+        if(symtable->scopes == NULL) {
+          error_handler((Error){
+              .code = ERR_COMPILER_INTERNAL,
+              .msg = {.is_dynamic = false,
+                      .text.constant = "Failed to create new scope for function call"}});
+        }
+        
+        result = analyze_tree(ast, symtable, funcSymbol->ast_node, func_ctx);
+        stack_destroy(symtable->scopes);
+        symtable->scopes = current_scope;
+        if(!result) {
+          return false;
+        }
+
+      }
+
+      if (node->data.Call.args.count != funcSymbol->params_count) {
         error_handler((Error){
             .code = ERR_SEMANTIC_ARGUMENTS,
             .msg = {.is_dynamic = false,
@@ -531,7 +750,7 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
       for (AstListItem* arg_item = node->data.Call.args.first; arg_item;
            arg_item = arg_item->next, i++) {
         AstNode* arg_node = arg_item->node;
-        DataType expected_type = funcSymbol.params_types[i];
+        DataType expected_type = funcSymbol->params_types[i];
         DataType actual_type = arg_node->data_type;
         if (actual_type == TYPE_UNKNOWN || actual_type == TYPE_BOOL) {
           error_handler(
@@ -550,7 +769,7 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                                        "match function definition"}});
         }
       }
-      node->data_type = funcSymbol.return_type;
+      node->data_type = funcSymbol->return_type;
       return true;
     case AST_NODE_RETURN: {
       const FunctionSymbol* current_function = func_ctx->function;
@@ -622,12 +841,60 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                             .text.constant = "Failed to enter new scope"}});
       }
 
-      result = analyze_subtree(ast, symtable, &node->data.Block.branch_list,
-                               func_ctx);
+      result = analyze_block_doesnt_contain_boolean(
+          ast, symtable, &node->data.Block.branch_list, func_ctx);
       symtable_leave_scope(symtable);
       return result;
-    case AST_NODE_PROGRAM:
-      return analyze_subtree(ast, symtable, &node->data.Program.body, func_ctx);
+    case AST_NODE_PROGRAM: {
+      ErrorCode error_code = 0;
+      FunctionSymbol* entrypoint =
+          symtable_check_entrypoint(symtable, &error_code);
+      if (!entrypoint) {
+        switch (error_code) {
+          case ERR_SEMANTIC_UNDEF:
+            error_handler((Error){
+                .code = ERR_SEMANTIC_UNDEF,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "No entry point (main function) "
+                                         "found in the program"}});
+            break;
+          case ERR_SEMANTIC_REDEF:
+            error_handler((Error){
+                .code = ERR_SEMANTIC_REDEF,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Multiple entry points (main "
+                                         "functions) found in the program"}});
+            break;
+          case ERR_SEMANTIC_ARGUMENTS:
+            error_handler(
+                (Error){.code = ERR_SEMANTIC_ARGUMENTS,
+                        .msg = {.is_dynamic = false,
+                                .text.constant = "Entry point (main function) "
+                                                 "must not have parameters"}});
+            break;
+          default:
+            error_handler((Error){
+                .code = ERR_COMPILER_INTERNAL,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Unhandled error while checking "
+                                         "entry point"}});
+        }
+      }
+      if (!analyze_subtree(ast, symtable, &node->data.Program.body, func_ctx)) {
+        return false;
+      }
+
+      if (entrypoint->return_type != TYPE_UNIT) {
+        error_handler((Error){
+            .code = ERR_SEMANTIC_TYPES,
+            .msg = {
+                .is_dynamic = false,
+                .text.constant =
+                    "Entry point (main function) must have return type unit"}});
+      }
+
+      return true;
+    }
     default:
       break;
   }

@@ -636,3 +636,91 @@ UTEST(symtable_names, allocation_and_format_failures_return_null_without_leaks) 
     }
   }
 }
+
+UTEST_F(symtable_symbols,
+        entrypoint_and_lookup_handle_null_inputs_and_empty_slots) {
+  SymTable* table = utest_fixture->table;
+  ErrorCode err = 0;
+  SymTable broken = {0};
+
+  EXPECT_EQ(NULL, symtable_check_entrypoint(NULL, &err));
+  EXPECT_EQ(ERR_COMPILER_INTERNAL, err);
+  err = 0;
+  EXPECT_EQ(NULL, symtable_check_entrypoint(&broken, &err));
+  EXPECT_EQ(ERR_COMPILER_INTERNAL, err);
+  EXPECT_EQ(NULL, symtable_check_entrypoint(table, NULL));
+
+  ASSERT_TRUE(ht_insert(table->global_table, "null_entry", NULL));
+  err = 0;
+  EXPECT_EQ(NULL, symtable_check_entrypoint(table, &err));
+  EXPECT_EQ(ERR_SEMANTIC_UNDEF, err);
+
+  EXPECT_EQ(NULL, symtable_lookup_function(NULL, "f"));
+  EXPECT_EQ(NULL, symtable_lookup_function(&broken, "f"));
+  EXPECT_EQ(NULL, symtable_lookup_function(table, NULL));
+}
+
+UTEST_F(symtable_symbols, insert_function_checks_scope_and_inserts) {
+  SymTable* table = utest_fixture->table;
+  FunctionSymbol function = {.return_type = TYPE_UNIT,
+                             .name = "local_fn",
+                             .normalized_name = "func$local_fn"};
+
+  EXPECT_FALSE(symtable_insert_function(table, &function));
+
+  StackItem* bad_item = create_int_stack_item(1);
+  ASSERT_NE(NULL, bad_item);
+  ASSERT_TRUE(stack_push(table->scopes, bad_item));
+  EXPECT_FALSE(symtable_insert_function(table, &function));
+  stack_pop(table->scopes);
+
+  ASSERT_TRUE(symtable_enter_new_scope(table));
+  EXPECT_TRUE(symtable_insert_function(table, &function));
+  StackItem top;
+  ASSERT_TRUE(stack_peek(table->scopes, &top));
+  HashTableSlot* slot = ht_search(top.type.table_value, "func$local_fn");
+  ASSERT_NE(NULL, slot);
+  EXPECT_EQ(&function, slot->value);
+}
+
+UTEST_F(symtable_symbols,
+        variable_lookups_handle_empty_and_non_table_scopes_and_null_slots) {
+  SymTable* table = utest_fixture->table;
+  EXPECT_EQ(NULL, symtable_lookup_variable_current(table, "x"));
+
+  StackItem* bad_item = create_int_stack_item(1);
+  ASSERT_NE(NULL, bad_item);
+  ASSERT_TRUE(stack_push(table->scopes, bad_item));
+  EXPECT_EQ(NULL, symtable_lookup_variable_current(table, "x"));
+  EXPECT_EQ(NULL, symtable_lookup_variable(table, "x"));
+  stack_pop(table->scopes);
+
+  ASSERT_TRUE(symtable_enter_new_scope(table));
+  StackItem top;
+  ASSERT_TRUE(stack_peek(table->scopes, &top));
+  ASSERT_TRUE(ht_insert(top.type.table_value, "null_var", NULL));
+  EXPECT_EQ(NULL, symtable_lookup_variable(table, "null_var"));
+}
+
+UTEST(symtable_names, arena_variants_allocate_and_validate_inputs) {
+  Arena* arena = arena_init(0);
+  ASSERT_NE(NULL, arena);
+
+  EXPECT_EQ(NULL, arena_make_var_codegen_name(NULL, "v"));
+  EXPECT_EQ(NULL, arena_make_func_codegen_name(NULL, "f"));
+  EXPECT_EQ(NULL, arena_make_var_codegen_name(arena, NULL));
+  EXPECT_EQ(NULL, arena_make_func_codegen_name(arena, NULL));
+
+  char* fn = arena_make_func_codegen_name(arena, "calc");
+  char* var = arena_make_var_codegen_name(arena, "item");
+  ASSERT_NE(NULL, fn);
+  ASSERT_NE(NULL, var);
+  EXPECT_STREQ("func$calc", fn);
+  EXPECT_EQ(0, strncmp(var, "item$", 5));
+
+  test_fail_snprintf_after(0);
+  EXPECT_EQ(NULL, arena_make_func_codegen_name(arena, "calc"));
+  test_reset_failures();
+
+  arena_destroy(arena);
+}

@@ -8,7 +8,51 @@
 
 #define INITIAL_TABLE_CAPACITY 16
 
-char* make_var_codegen_name(const char* var_name) {
+FunctionSymbol* symtable_check_entrypoint(SymTable* symtable,
+                                          ErrorCode* error) {
+  if (!symtable || !symtable->global_table || !error) {
+    if (error) *error = ERR_COMPILER_INTERNAL;
+    return NULL;
+  }
+
+  uint32_t main_count = 0;
+  FunctionSymbol* entrypoint = NULL;
+  for (size_t i = 0; i < symtable->global_table->capacity; i++) {
+    HashTableSlot* slot = &symtable->global_table->slots[i];
+    if (slot->status == SLOT_OCCUPIED && slot->value) {
+      FunctionSymbol* func = (FunctionSymbol*)slot->value;
+      if (func->is_main) {
+        main_count++;
+        if (!entrypoint) {
+          entrypoint = func;
+        }
+      }
+    }
+  }
+
+  if (main_count == 0) {
+    *error = ERR_SEMANTIC_UNDEF;
+    return NULL;
+  }
+
+  if (main_count > 1) {
+    *error = ERR_SEMANTIC_REDEF;
+    return NULL;
+  }
+
+  if (entrypoint->params_count != 0) {
+    *error = ERR_SEMANTIC_ARGUMENTS;
+    return NULL;
+  }
+
+  return entrypoint;
+}
+
+static char* alloc_codegen_buffer(Arena* arena, size_t size) {
+  return arena ? arena_alloc(arena, size) : malloc(size);
+}
+
+static char* format_var_codegen_name(Arena* arena, const char* var_name) {
   if (var_name == NULL) {
     return NULL;
   }
@@ -18,7 +62,7 @@ char* make_var_codegen_name(const char* var_name) {
   if (len < 0) {
     return NULL;
   }
-  char* codegen_name = malloc((size_t)len + 1);
+  char* codegen_name = alloc_codegen_buffer(arena, (size_t)len + 1);
   if (codegen_name == NULL) {
     return NULL;
   }
@@ -26,7 +70,7 @@ char* make_var_codegen_name(const char* var_name) {
   return codegen_name;
 }
 
-char* make_func_codegen_name(const char* func_name) {
+static char* format_func_codegen_name(Arena* arena, const char* func_name) {
   if (func_name == NULL) {
     return NULL;
   }
@@ -34,12 +78,34 @@ char* make_func_codegen_name(const char* func_name) {
   if (len < 0) {
     return NULL;
   }
-  char* codegen_name = malloc((size_t)len + 1);
+  char* codegen_name = alloc_codegen_buffer(arena, (size_t)len + 1);
   if (codegen_name == NULL) {
     return NULL;
   }
   snprintf(codegen_name, (size_t)len + 1, "func$%s", func_name);
   return codegen_name;
+}
+
+char* make_var_codegen_name(const char* var_name) {
+  return format_var_codegen_name(NULL, var_name);
+}
+
+char* arena_make_var_codegen_name(Arena* arena, const char* var_name) {
+  if (arena == NULL) {
+    return NULL;
+  }
+  return format_var_codegen_name(arena, var_name);
+}
+
+char* make_func_codegen_name(const char* func_name) {
+  return format_func_codegen_name(NULL, func_name);
+}
+
+char* arena_make_func_codegen_name(Arena* arena, const char* func_name) {
+  if (arena == NULL) {
+    return NULL;
+  }
+  return format_func_codegen_name(arena, func_name);
 }
 
 static HashTable* table_create(void) {
@@ -154,25 +220,37 @@ bool symtable_insert_variable(SymTable* symtable, VariableSymbol* variable) {
 }
 
 bool symtable_query_function(const SymTable* symtable, const char* name,
-                                    FunctionSymbol* out_function) {
+                             FunctionSymbol* out_function) {
+  FunctionSymbol* func = symtable_lookup_function(symtable, name);
+  if (!func) {
+    return false;
+  }
+  *out_function = *func;
+  return true;
+}
+
+FunctionSymbol* symtable_lookup_function(const SymTable* symtable,
+                                         const char* name) {
+  if (!symtable || !symtable->global_table || !name) {
+    return NULL;
+  }
+
   HashTableSlot* slot = ht_search(symtable->global_table, name);
   if (slot && slot->value) {
-    *out_function = *(FunctionSymbol*)slot->value;
-    return true;
+    return (FunctionSymbol*)slot->value;
   }
 
   char* normalized_name = make_func_codegen_name(name);
   if (!normalized_name) {
-    return false;
+    return NULL;
   }
   slot = ht_search(symtable->global_table, normalized_name);
   free(normalized_name);
   if (slot && slot->value) {
-    *out_function = *(FunctionSymbol*)slot->value;
-    return true;
+    return (FunctionSymbol*)slot->value;
   }
 
-  return false;
+  return NULL;
 }
 
 bool symtable_query_variable(const SymTable* symtable, const char* name,
