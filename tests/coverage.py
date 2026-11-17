@@ -10,6 +10,7 @@
 
 main.c is excluded, as in the normal unit-test executable.
 Reports and the full test log are saved under bin/coverage/.
+Use --source semantic.c to check just that module while still running all tests.
 """
 
 import argparse
@@ -24,6 +25,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--gcov", default="gcov")
+    parser.add_argument("--source", action="append", metavar="NAME.c",
+                        help="report and check only these source basenames (repeatable)")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     build = root / "bin" / "coverage"
@@ -35,6 +38,10 @@ def main():
 
     app_sources = sorted(p for p in (root / "src").glob("*.c")
                          if p.name != "main.c")
+    if args.source:
+        unknown = set(args.source) - {p.name for p in app_sources}
+        if unknown:
+            parser.error("unknown source: " + ", ".join(sorted(unknown)))
     test_sources = sorted((root / "tests").glob("*.c"))
     compiler = shlex.split(args.cc)
     objects = []
@@ -55,8 +62,9 @@ def main():
     runner = build / "runner"
     subprocess.run([
         *compiler, "--coverage", *map(str, objects), "-lm",
-        "-Wl,--wrap=malloc", "-Wl,--wrap=realloc", "-Wl,--wrap=free",
-        "-Wl,--wrap=string_append", "-Wl,--wrap=stack_peek", "-o", str(runner),
+        "-Wl,--wrap=malloc", "-Wl,--wrap=calloc", "-Wl,--wrap=realloc", "-Wl,--wrap=free",
+        "-Wl,--wrap=string_append", "-Wl,--wrap=stack_peek",
+        "-Wl,--wrap=snprintf", "-Wl,--wrap=arena_alloc", "-o", str(runner),
     ], check=True, cwd=root)
     result = subprocess.run([str(runner)], cwd=root, capture_output=True,
                             text=True, timeout=120)
@@ -70,6 +78,8 @@ def main():
     print("\nSource                 Lines          Branch outcomes")
     total_hit = total_lines = 0
     for source, obj in app_objects.items():
+        if args.source and source.name not in args.source:
+            continue
         subprocess.run([
             *shlex.split(args.gcov), "-b", "-c", "-o", str(obj), str(source),
         ], cwd=reports, check=True, capture_output=True, text=True)

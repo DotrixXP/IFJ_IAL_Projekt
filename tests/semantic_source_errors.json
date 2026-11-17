@@ -1,0 +1,22 @@
+[
+  {
+    "name": "unknown_parameter_type",
+    "expected_exit": 3,
+    "source": "import ifj26.*\n\ndef target(value: MissingType): Unit =\n  ()\n\n@main def run(): Unit =\n  ()\n"
+  },
+  {
+    "name": "unknown_return_type",
+    "expected_exit": 3,
+    "source": "import ifj26.*\n\ndef target(): MissingType =\n  1\n\n@main def run(): Unit =\n  ()\n"
+  },
+  {
+    "name": "unknown_variable_type",
+    "expected_exit": 3,
+    "source": "import ifj26.*\n\n@main def run(): Unit =\n  val value: MissingType = 1\n  ()\n"
+  },
+  {
+    "name": "valid_unit_variable_and_main",
+    "expected_exit": 0,
+    "source": "import ifj26.*\n\n@main def run(): Unit =\n  val value: Unit = ()\n  print(value)\n"
+  }
+]

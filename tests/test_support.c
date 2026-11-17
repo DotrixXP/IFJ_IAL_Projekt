@@ -8,9 +8,12 @@
 #include "test_support.h"
 
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <unistd.h>
 
+#include "arena.h"
 #include "dynamic_string.h"
 #include "stack.h"
 
@@ -20,11 +23,13 @@ typedef struct {
 } Failure;
 
 static Failure malloc_failure;
+static Failure arena_failure;
 static Failure realloc_failure;
 static Failure append_failure;
 static Failure stack_peek_failure;
+static Failure snprintf_failure;
 
-enum { TRACKED_ALLOCATION_LIMIT = 256 };
+enum { TRACKED_ALLOCATION_LIMIT = 512 };
 static void* tracked_allocations[TRACKED_ALLOCATION_LIMIT];
 static size_t tracked_count;
 static bool tracking_enabled;
@@ -84,6 +89,10 @@ void test_fail_malloc_after(size_t successful_calls) {
   malloc_failure = (Failure){true, successful_calls};
 }
 
+void test_fail_arena_after(size_t successful_calls) {
+  arena_failure = (Failure){true, successful_calls};
+}
+
 void test_fail_realloc_after(size_t successful_calls) {
   realloc_failure = (Failure){true, successful_calls};
 }
@@ -96,14 +105,22 @@ void test_fail_stack_peek_after(size_t successful_calls) {
   stack_peek_failure = (Failure){true, successful_calls};
 }
 
+void test_fail_snprintf_after(size_t successful_calls) {
+  snprintf_failure = (Failure){true, successful_calls};
+}
+
 void test_reset_failures(void) {
   malloc_failure = (Failure){0};
+  arena_failure = (Failure){0};
   realloc_failure = (Failure){0};
   append_failure = (Failure){0};
   stack_peek_failure = (Failure){0};
+  snprintf_failure = (Failure){0};
 }
 
 void* __real_malloc(size_t size);
+void* __real_arena_alloc(Arena* arena, size_t size);
+void* __real_calloc(size_t count, size_t size);
 void* __real_realloc(void* pointer, size_t size);
 void __real_free(void* pointer);
 int32_t __real_string_append(DynamicString* value, const char* text);
@@ -111,6 +128,17 @@ bool __real_stack_peek(const Stack* stack, StackItem* item);
 
 void* __wrap_malloc(size_t size) {
   void* pointer = should_fail(&malloc_failure) ? NULL : __real_malloc(size);
+  track_allocation(pointer);
+  return pointer;
+}
+
+void* __wrap_arena_alloc(Arena* arena, size_t size) {
+  return should_fail(&arena_failure) ? NULL : __real_arena_alloc(arena, size);
+}
+
+void* __wrap_calloc(size_t count, size_t size) {
+  void* pointer =
+      should_fail(&malloc_failure) ? NULL : __real_calloc(count, size);
   track_allocation(pointer);
   return pointer;
 }
@@ -147,6 +175,17 @@ int32_t __wrap_string_append(DynamicString* value, const char* text) {
 
 bool __wrap_stack_peek(const Stack* stack, StackItem* item) {
   return should_fail(&stack_peek_failure) ? false : __real_stack_peek(stack, item);
+}
+
+int __wrap_snprintf(char* buffer, size_t size, const char* format, ...) {
+  if (should_fail(&snprintf_failure)) {
+    return -1;
+  }
+  va_list args;
+  va_start(args, format);
+  int result = vsnprintf(buffer, size, format, args);
+  va_end(args);
+  return result;
 }
 
 void test_child_exit(int status) {
