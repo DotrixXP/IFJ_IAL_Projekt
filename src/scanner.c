@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #include "dynamic_string.h"
+#include "error_handler.h"
 #include "function_list.h"
 #include "stack.h"
 #include "utils.h"
@@ -44,17 +45,24 @@ static bool expecting_func_identifier = false;
 
 static bool tab_flag = false;
 static bool at_line_start = true;
-static bool line_layout_processed = true;  // skips first line indentation check
+static bool line_layout_processed =
+    false;  // turned off at the start due to a inconsistent sending of INDENT
+            // token before import
+static bool first_token_seen = false;  // skips first line indentation check
 static bool line_starts_with_closing_bracket = false;
 
 static Stack* indent_stack = NULL;
+static Stack* bracket_indent_stack = NULL;
 static int64_t current_indent_level = 0;
+static int64_t logical_line_indent = 0;
 static size_t pending_dedents = 0;
 static size_t pending_indents = 0;
-static size_t bracket_depth = 0;
-static int64_t bracket_base_indent = 0;
+static size_t parenthesis_depth = 0;
+static bool trailing_comma = false;
+static size_t trailing_comma_line = 0;
 static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
+static bool suppress_empty_eol = true;
 
 FunctionList* scanner_get_function_list(void) { return function_list; }
 
@@ -62,6 +70,10 @@ void scanner_free_stack(void) {
   if (indent_stack != NULL) {
     stack_destroy(indent_stack);
     indent_stack = NULL;
+  }
+  if (bracket_indent_stack != NULL) {
+    stack_destroy(bracket_indent_stack);
+    bracket_indent_stack = NULL;
   }
 }
 
@@ -74,8 +86,7 @@ void scanner_free_function_list(void) {
 
 void check_tab_flag(void) {
   if (tab_flag) {
-    terminate(ERRROR_LEXICAL,
-              "Unexpected tab character at the beginning of a line");
+    error_exit(ERR_LEX, "Unexpected tab character at the beginning of a line");
   }
 }
 
@@ -116,19 +127,23 @@ static void process_line_indentation(void) {
   StackItem top_item;
 
   if (!stack_peek(indent_stack, &top_item)) {
-    terminate(INTERNAL_ERROR, "Failed to inspect indentation stack");
+    error_exit(ERR_COMPILER_INTERNAL, "Failed to inspect indentation stack");
   }
 
   int64_t top_indent_level = top_item.type.int_value;
 
-  if (bracket_depth > 0) {
+  if (parenthesis_depth > 0) {
     if (line_starts_with_closing_bracket) {
-      if (current_indent_level != bracket_base_indent) {
-        terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+      StackItem bracket_base;
+      if (!stack_peek(bracket_indent_stack, &bracket_base)) {
+        error_exit(ERR_COMPILER_INTERNAL,
+                   "Failed to inspect bracket indentation stack");
       }
-    } else if (bracket_base_indent > 0 &&
-               current_indent_level <= bracket_base_indent) {
-      terminate(ERRROR_LEXICAL, "Invalid indentation level inside brackets");
+      if (current_indent_level != bracket_base.data) {
+        error_exit(ERR_LEX, "Invalid indentation level inside brackets");
+      }
+    } else if (current_indent_level <= logical_line_indent) {
+      error_exit(ERR_LEX, "Invalid indentation level inside brackets");
     }
 
     return;
@@ -138,7 +153,7 @@ static void process_line_indentation(void) {
     StackItem* item = create_int_stack_item(current_indent_level);
     if (item == NULL || !stack_push(indent_stack, item)) {
       destroy_stack_item(item);
-      terminate(INTERNAL_ERROR, "Failed to push indent level");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to push indent level");
     }
 
     pending_indents++;
@@ -153,26 +168,24 @@ static void process_line_indentation(void) {
     }
 
     if (!stack_peek(indent_stack, &top_item) ||
-        top_item.type.int_value != current_indent_level) {
-      terminate(ERRROR_LEXICAL, "Invalid indentation level");
+        top_item.data != current_indent_level) {
+      error_exit(ERR_LEX, "Invalid indentation level");
     }
   }
 }
 
-Token get_next_token(EOLFlag eol_flag) {
+Token get_next_token(void) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
-
-  static size_t parenthesis_depth = 0;
 
   if (indent_stack == NULL) {
     indent_stack = stack_init();
     if (indent_stack == NULL) {
-      terminate(INTERNAL_ERROR, "Failed to initialize indent stack");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to initialize indent stack");
     }
     bool success = stack_push(indent_stack, create_int_stack_item(0));
     if (!success) {
-      terminate(INTERNAL_ERROR, "Failed to push initial indent level");
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to push initial indent level");
     }
   }
 
@@ -187,6 +200,12 @@ Token get_next_token(EOLFlag eol_flag) {
     switch (state) {
       case STATE_START:
         if (character == EOF) {
+          if (parenthesis_depth == 0 && !suppress_empty_eol) {
+            suppress_empty_eol = true;
+            return create_token(TOKEN_EOL, current_line,
+                                current_horizontal_pos);
+          }
+
           StackItem top_item;
           bool success = stack_peek(indent_stack, &top_item);
 
@@ -201,7 +220,7 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character > 127) {
-          terminate(ERRROR_LEXICAL, "Non-ASCII character");
+          error_exit(ERR_LEX, "Non-ASCII character");
         }
 
         if (character == ' ') {
@@ -215,17 +234,12 @@ Token get_next_token(EOLFlag eol_flag) {
         if (character == '\t' && at_line_start) {
           tab_flag = true;
           continue;
-        }
-
-        if (eol_flag == EOL_REQUIRED && character != '\n' && character != '/') {
-          terminate(ERRROR_LEXICAL, "Expected end of line");
+        } else if (character == '\t') {
+          continue;
         }
 
         // Specific tokens
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
           current_line++;
           int comment_horizontal_pos = 0;
           comment_horizontal_pos = current_horizontal_pos;
@@ -234,15 +248,16 @@ Token get_next_token(EOLFlag eol_flag) {
           reset_flags();
 
           if (parenthesis_depth > 0) {
-            if (bracket_base_indent > 0) {
-              return create_token(TOKEN_EOL, current_line - 1,
-                                  comment_horizontal_pos);
-            }
             state = STATE_START;
             block_comment_has_newline = false;
             continue;
           }
 
+          if (suppress_empty_eol) {
+            continue;
+          }
+
+          suppress_empty_eol = true;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
@@ -253,10 +268,17 @@ Token get_next_token(EOLFlag eol_flag) {
 
         check_tab_flag();
         at_line_start = false;
+        if (character != '/') {
+          suppress_empty_eol = false;
+        }
 
         if (!line_layout_processed && character != '/') {
-          process_line_indentation();
           line_layout_processed = true;
+          if (!first_token_seen) {  // indentation of prolog line is ignored
+            first_token_seen = true;
+          } else {
+            process_line_indentation();
+          }
 
           if (pending_indents > 0 || pending_dedents > 0) {
             unget_character(character);
@@ -274,50 +296,75 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '+') {
+          trailing_comma = false;
           return create_token(TOKEN_PLUS, current_line, current_horizontal_pos);
         }
         if (character == '-') {
+          trailing_comma = false;
           return create_token(TOKEN_MINUS, current_line,
                               current_horizontal_pos);
         }
         if (character == '*') {
+          trailing_comma = false;
           return create_token(TOKEN_MULTIPLY, current_line,
                               current_horizontal_pos);
         }
         if (character == '(') {
-          if (bracket_depth == 0) {
-            bracket_base_indent = current_indent_level;
+          trailing_comma = false;
+          if (bracket_indent_stack == NULL) {
+            bracket_indent_stack = stack_init();
+            if (bracket_indent_stack == NULL) {
+              error_exit(ERR_COMPILER_INTERNAL,
+                         "Failed to initialize bracket indentation stack");
+            }
           }
 
-          bracket_depth++;
+          StackItem* item = create_stack_item(current_indent_level);
+          if (item == NULL || !stack_push(bracket_indent_stack, item)) {
+            destroy_stack_item(item);
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to push bracket indentation level");
+          }
+          if (parenthesis_depth == 0) {
+            logical_line_indent = current_indent_level;
+          }
           parenthesis_depth++;
           return create_token(TOKEN_LPAREN, current_line,
-                             
+
                               current_horizontal_pos);
         }
         if (character == ')') {
-          if (bracket_depth > 0) {
-            bracket_depth--;
+          if (trailing_comma && trailing_comma_line == current_line) {
+            error_exit(ERR_SYNTAX,
+                       "Trailing comma must be followed by a newline");
           }
+          trailing_comma = false;
           if (parenthesis_depth > 0) {
             parenthesis_depth--;
+            stack_pop(bracket_indent_stack);  // Removed impossible crash check
+                                              // for stack_pop
           }
           return create_token(TOKEN_RPAREN, current_line,
-                             
+
                               current_horizontal_pos);
         }
         if (character == ',') {
+          trailing_comma = true;
+          trailing_comma_line = current_line;
           return create_token(TOKEN_COMMA, current_line,
                               current_horizontal_pos);
         }
         if (character == '.') {
+          trailing_comma = false;
           return create_token(TOKEN_DOT, current_line, current_horizontal_pos);
         }
         if (character == ';') {
+          trailing_comma = false;
           return create_token(TOKEN_SEMICOLON, current_line,
                               current_horizontal_pos);
         }
         if (character == ':') {
+          trailing_comma = false;
           return create_token(TOKEN_COLON, current_line,
                               current_horizontal_pos);
         }
@@ -327,31 +374,36 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '=') {
+          trailing_comma = false;
           state = STATE_ASSIGN;
           continue;
         }
 
         if (isdigit(character)) {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
           if (string_append(&token_buffer, (char[]){character, '\0'}) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           state = STATE_INT;
           continue;
         }
 
         if (isalpha(character) || character == '_') {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
 
           const char first_char[2] = {character, '\0'};
           if (string_append(&token_buffer, first_char) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
 
           state = STATE_IDENTIFIER_OR_KEYWORD;
@@ -359,41 +411,46 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '"') {
+          trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
-            terminate(INTERNAL_ERROR,
-                      "Failed to allocate memory for token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
           }
           state = STATE_STRING;
           continue;
         }
 
         if (character == '<') {
+          trailing_comma = false;
           state = STATE_LESS;
           continue;
         }
 
         if (character == '>') {
+          trailing_comma = false;
           state = STATE_GREATER;
           continue;
         }
 
         if (character == '@') {
+          trailing_comma = false;
           state = STATE_MAIN;
           continue;
         }
 
         if (character == '!') {
+          trailing_comma = false;
           char next_character = read_character();
           if (next_character == '=') {
             return create_token(TOKEN_NEQ, current_line,
                                 current_horizontal_pos);
           } else {
-            terminate(ERRROR_LEXICAL, "Invalid character after '!'");
+            error_exit(ERR_LEX, "Invalid character after '!'");
           }
           continue;
         }
 
-        terminate(ERRROR_LEXICAL, "Invalid character");
+        error_exit(ERR_LEX, "Invalid character");
         break;
       case STATE_STRING_ESCAPE: {
         char escape_char;
@@ -415,13 +472,13 @@ Token get_next_token(EOLFlag eol_flag) {
             escape_char = '\\';
             break;
           default:
-            terminate(ERRROR_LEXICAL, "Invalid escape sequence");
+            error_exit(ERR_LEX, "Invalid escape sequence");
             continue;
         }
 
         const char escape_sequence[2] = {escape_char, '\0'};
         if (string_append(&token_buffer, escape_sequence) != 0) {
-          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
         }
         state = STATE_STRING;
         continue;
@@ -430,7 +487,8 @@ Token get_next_token(EOLFlag eol_flag) {
         if (isalnum(character) || character == '_') {
           const char identifier_part[2] = {character, '\0'};
           if (string_append(&token_buffer, identifier_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         }
@@ -445,13 +503,15 @@ Token get_next_token(EOLFlag eol_flag) {
             if (function_list == NULL) {
               function_list = function_list_init();
               if (function_list == NULL) {
-                terminate(INTERNAL_ERROR, "Failed to initialize function list");
+                error_exit(ERR_COMPILER_INTERNAL,
+                           "Failed to initialize function list");
               }
             }
 
             if (function_list_add(function_list, token_buffer) !=
                 EXIT_SUCCESS) {
-              terminate(INTERNAL_ERROR, "Failed to add function name to list");
+              error_exit(ERR_COMPILER_INTERNAL,
+                         "Failed to add function name to list");
             }
 
             expecting_func_identifier = false;
@@ -467,7 +527,7 @@ Token get_next_token(EOLFlag eol_flag) {
         return token;
       case STATE_INT:
         if (isalpha(character)) {
-          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+          error_exit(ERR_LEX, "Invalid character in integer literal");
         }
 
         if (character == EOF || character == '\n' || character == ' ' ||
@@ -475,7 +535,7 @@ Token get_next_token(EOLFlag eol_flag) {
             character == '/' || character == '(' || character == ')' ||
             character == ',' || character == ';' || character == ':' ||
             character == '=' || character == '<' || character == '>' ||
-            character == '!') {
+            character == '!' || character == '\t') {
           unget_character(character);
           Token token =
               create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
@@ -485,7 +545,7 @@ Token get_next_token(EOLFlag eol_flag) {
 
           if (errno == ERANGE) {
             string_free(&token_buffer);
-            terminate(ERRROR_LEXICAL, "Integer literal out of range");
+            error_exit(ERR_LEX, "Integer literal out of range");
           }
 
           string_free(&token_buffer);
@@ -493,29 +553,31 @@ Token get_next_token(EOLFlag eol_flag) {
         } else if (character == '.') {
           state = STATE_DOUBLE;
           if (string_append(&token_buffer, ".") != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else if (isdigit(character)) {
           const char int_part[2] = {character, '\0'};
           if (string_append(&token_buffer, int_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else {
-          terminate(ERRROR_LEXICAL, "Invalid character in integer literal");
+          error_exit(ERR_LEX, "Invalid character in integer literal");
         }
 
         continue;
       case STATE_DOUBLE:
         if (string_get_last(&token_buffer) == '.') {
           if (!isdigit(character)) {
-            terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+            error_exit(ERR_LEX, "Invalid character in double literal");
           }
         }
 
         if (isalpha(character)) {
-          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+          error_exit(ERR_LEX, "Invalid character in double literal");
         }
 
         if (character == EOF || character == '\n' || character == ' ' ||
@@ -523,7 +585,7 @@ Token get_next_token(EOLFlag eol_flag) {
             character == '/' || character == '(' || character == ')' ||
             character == ',' || character == '.' || character == ';' ||
             character == ':' || character == '=' || character == '<' ||
-            character == '>' || character == '!') {
+            character == '>' || character == '!' || character == '\t') {
           unget_character(character);
           Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
                                      current_horizontal_pos);
@@ -532,31 +594,32 @@ Token get_next_token(EOLFlag eol_flag) {
 
           if (errno == ERANGE || !isfinite(token.value.fp_value)) {
             string_free(&token_buffer);
-            terminate(ERRROR_LEXICAL, "Double literal out of range");
+            error_exit(ERR_LEX, "Double literal out of range");
           }
           string_free(&token_buffer);
           return token;
         } else if (isdigit(character)) {
           const char double_part[2] = {character, '\0'};
           if (string_append(&token_buffer, double_part) != 0) {
-            terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
           continue;
         } else {
-          terminate(ERRROR_LEXICAL, "Invalid character in double literal");
+          error_exit(ERR_LEX, "Invalid character in double literal");
         }
         continue;
       case STATE_STRING:
         if (character == EOF) {
-          terminate(ERRROR_LEXICAL, "Unexpected end of file in string literal");
+          error_exit(ERR_LEX, "Unexpected end of file in string literal");
         }
 
         if (character > 127) {
-          terminate(ERRROR_LEXICAL, "Non-ASCII character in string literal");
+          error_exit(ERR_LEX, "Non-ASCII character in string literal");
         }
 
         if (character == '\n') {
-          terminate(ERRROR_LEXICAL, "Unexpected newline in string literal");
+          error_exit(ERR_LEX, "Unexpected newline in string literal");
         }
 
         if (character == '\\') {
@@ -573,37 +636,29 @@ Token get_next_token(EOLFlag eol_flag) {
 
         const char string_literal_part[2] = {character, '\0'};
         if (string_append(&token_buffer, string_literal_part) != 0) {
-          terminate(INTERNAL_ERROR, "Failed to append to token buffer");
+          error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
         }
 
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
-          if (block_comment_has_newline && parenthesis_depth == 0) {
-            block_comment_has_newline = false;
-            return create_token(TOKEN_EOL, current_line,
-                                current_horizontal_pos);
-          }
+          block_comment_has_newline = false;
           state = STATE_START;
           continue;
         }
 
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
-
           current_line++;
-          int comment_horizontal_pos = 0;
-          comment_horizontal_pos = current_horizontal_pos;
+          int comment_horizontal_pos = current_horizontal_pos;
           current_horizontal_pos = 0;
           current_indent_level = 0;
           reset_flags();
-          if (parenthesis_depth > 0) {
-            state = STATE_START;
-            block_comment_has_newline = false;
+          block_comment_has_newline = false;
+          state = STATE_START;
+          if (parenthesis_depth > 0 || suppress_empty_eol) {
             continue;
           }
+          suppress_empty_eol = true;
           return create_token(TOKEN_EOL, current_line - 1,
                               comment_horizontal_pos);
         }
@@ -616,13 +671,12 @@ Token get_next_token(EOLFlag eol_flag) {
           block_comment_depth++;
           state = STATE_BLOCK_COMMENT;
           continue;
-        } else if (eol_flag == EOL_REQUIRED) {
-          terminate(ERRROR_LEXICAL, "Expected end of line");
         } else {
+          trailing_comma = false;
           if (block_comment_has_newline) {
-            fprintf(stderr, "Unexpected token after multiline comment\n");
-            exit(2);
+            error_exit(ERR_SYNTAX, "Unexpected token after multiline comment");
           }
+          suppress_empty_eol = false;
           unget_character(character);
           return create_token(TOKEN_DIVIDE, current_line,
                               current_horizontal_pos);
@@ -662,24 +716,23 @@ Token get_next_token(EOLFlag eol_flag) {
               next_char = read_character();
               if (next_char == 'n') {
                 next_char = read_character();
-                if (next_char == EOF || next_char == '\n' || next_char == ' ') {
+                if (next_char == EOF || next_char == '\n' || next_char == ' ' ||
+                    next_char == '\t') {
                   unget_character(next_char);
                   return create_token(TOKEN_AT_MAIN, current_line,
                                       current_horizontal_pos);
                 } else {
-                  terminate(ERRROR_LEXICAL,
-                            "Invalid character after '@main' keyword");
+                  error_exit(ERR_LEX,
+                             "Invalid character after '@main' keyword");
                 }
               }
             }
           }
-        } else {
-          terminate(ERRROR_LEXICAL, "Invalid character after '@'");
         }
-        continue;
+        error_exit(ERR_LEX, "Invalid character after '@'");
       case STATE_BLOCK_COMMENT:
         if (character == EOF) {
-          terminate(ERRROR_LEXICAL, "Unexpected end of file in block comment");
+          error_exit(ERR_LEX, "Unexpected end of file in block comment");
         }
 
         if (character == '*') {
@@ -709,9 +762,6 @@ Token get_next_token(EOLFlag eol_flag) {
         }
 
         if (character == '\n') {
-          if (eol_flag == EOL_FORBIDDEN) {
-            terminate(ERRROR_LEXICAL, "Unexpected end of line");
-          }
           current_line++;
           current_horizontal_pos = 0;
           block_comment_has_newline = true;
@@ -719,7 +769,7 @@ Token get_next_token(EOLFlag eol_flag) {
 
         continue;
       case STATE_AFTER_MULTILINE_COMMENT:
-        if (character == ' ') {
+        if (character == ' ' || character == '\t') {
           continue;
         }
 
@@ -729,18 +779,21 @@ Token get_next_token(EOLFlag eol_flag) {
 
           current_line++;
           current_horizontal_pos = 0;
+          current_indent_level = 0;
+          reset_flags();
           block_comment_has_newline = false;
-          if (parenthesis_depth > 0) {
-            state = STATE_START;
+          state = STATE_START;
+          if (parenthesis_depth > 0 || suppress_empty_eol) {
             continue;
           }
+          suppress_empty_eol = true;
           return token;
         }
 
         if (character == EOF) {
           block_comment_has_newline = false;
-          return create_token(parenthesis_depth == 0 ? TOKEN_EOL : TOKEN_EOF,
-                              current_line, current_horizontal_pos);
+          state = STATE_START;
+          continue;
         }
 
         if (character == '/') {
@@ -748,8 +801,7 @@ Token get_next_token(EOLFlag eol_flag) {
           at_line_start = false;
           continue;
         }
-        fprintf(stderr, "Unexpected token after multiline comment\n");
-        exit(2);
+        error_exit(ERR_SYNTAX, "Unexpected token after multiline comment");
     }
   }
 
