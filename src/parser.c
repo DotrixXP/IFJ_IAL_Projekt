@@ -368,7 +368,18 @@ static AstNode* parse_func_body(Parser* parser) {
     case TOKEN_MINUS: {
       AstNode* expr = parse_expr(parser);
       parser_expect(parser, TOKEN_EOL);
-      return expr;
+      AstList expr_list = {0};
+      /* expresion in single-line function definition is wrapped into a block so
+       * that precedence analysis and codege do not have to distinguish between
+       * a single-line and multi-line function definition*/
+      if (!ast_list_append(parser->ast, &expr_list, expr)) {
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a expresion node.");
+      }
+      AstNode* node = ast_create_block(parser->ast, &expr_list);
+      if (node == NULL) {
+        error_exit(ERR_COMPILER_INTERNAL, "Failed to create a block node.");
+      }
+      return node;
     }
 
     case TOKEN_EOL:
@@ -428,8 +439,16 @@ static DataType parse_type(Parser* parser) {
     case TOKEN_KW_UNIT:
       parser_expect(parser, TOKEN_KW_UNIT);
       return TYPE_UNIT;
-    default:
-      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit'");
+    default: {
+      char buff[512];
+      snprintf(
+          buff, sizeof(buff),
+          "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit', got %s",
+          (unsigned long)parser->current.line,
+          (unsigned long)parser->current.horizontal_pos,
+          token_type_to_str(parser->current.type));
+      error_exit(ERR_SEMANTIC_UNDEF, buff);
+    }
   }
 }
 
@@ -706,11 +725,15 @@ static AstNode* parse_while(Parser* parser) {
   syntax_error(parser, "'while'");
 }
 
-AstNode* parse_program(Ast* ast) {
+void parse_program(Ast* ast) {
+  if (ast->arena == NULL) {
+    if (!ast_init(ast, 0)) {  // Use default chunk size
+      error_exit(ERR_COMPILER_INTERNAL, "Failed to initialize an ast");
+    }
+  }
   Parser parser = {0};
   parser.ast = ast;
   parser_next(&parser);
   AstNode* root = parse_prog(&parser);
   parser.ast->root = root;
-  return root;
 }

@@ -58,10 +58,11 @@ __attribute__((noreturn))
  * @param tkn token used to get the location where the error stems from
  * @param msg string describing the cause of the error
  */
-static void expression_error(Token tkn, const char* msg) {
+static void
+expression_error(Token tkn, const char* msg) {
   char buff[512];
-  snprintf(buff, sizeof(buff), "%lu:%lu: %s", (unsigned long)tkn.line, (unsigned long)tkn.horizontal_pos,
-           msg);
+  snprintf(buff, sizeof(buff), "%lu:%lu: %s", (unsigned long)tkn.line,
+           (unsigned long)tkn.horizontal_pos, msg);
   error_exit(ERR_SYNTAX, buff);
 }
 
@@ -101,8 +102,9 @@ __attribute__((noreturn))
  * @param msg_pt2 infix inbetween the tokens
  * @param tkn2 second token whichs comparison lead to an error
  */
-static void cmp_error(const char* msg_pt1, ExpressionToken tkn1,
-                      const char* msg_pt2, ExpressionToken tkn2) {
+static void
+cmp_error(const char* msg_pt1, ExpressionToken tkn1, const char* msg_pt2,
+          ExpressionToken tkn2) {
   char buff[512];
   snprintf(buff, sizeof(buff), "%lu:%lu: %s %s %s %s",
            (unsigned long)tkn2.token.line,
@@ -607,7 +609,10 @@ AstNode* parse_expr(Parser* parser) {
       // funccall
       AstNode* node = parse_func_call(parser);
       // can be immediately pushed as a nonterminal.
-      ExpressionToken nonterminal = {.type = NONTERMINAL,.token={.horizontal_pos = parser->current.horizontal_pos,.line = parser->current.line}};
+      ExpressionToken nonterminal = {
+          .type = NONTERMINAL,
+          .token = {.horizontal_pos = parser->current.horizontal_pos,
+                    .line = parser->current.line}};
       pushdown_stack_push(nonterminal, &pushdown_stack);
       orderedexpression_stack_push(node, &expression_stack);
       continue;
@@ -645,7 +650,10 @@ AstNode* parse_expr(Parser* parser) {
             ERR_COMPILER_INTERNAL,
             "parser_expr.c->parse_expr(): failed to create a node for UNIT "
             "literal.");
-      ExpressionToken nonterminal = {.type = NONTERMINAL,.token={.horizontal_pos = parser->current.horizontal_pos,.line = parser->current.line}};
+      ExpressionToken nonterminal = {
+          .type = NONTERMINAL,
+          .token = {.horizontal_pos = parser->current.horizontal_pos,
+                    .line = parser->current.line}};
       pushdown_stack_push(nonterminal, &pushdown_stack);
       orderedexpression_stack_push(node, &expression_stack);
       // read twice (to skip the second parentheses)
