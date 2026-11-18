@@ -11,8 +11,9 @@
 /**
  * @brief Starts the parsing process. Initializes parser and sets ast root.
  *
+ * @note Ast must be zeroed with Ast ast = {0}; before calling parse_program.
+ *
  * @param ast Pointer to ast.
- * @return Pointer to the program root (ast root). Exits on error.
  */
 void parse_program(Ast* ast);
 #endif  // PARSER_H

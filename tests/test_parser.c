@@ -56,6 +56,15 @@
                  after),                                                 \
       ERR_COMPILER_INTERNAL, "Internal compiler error: " message "\n")
 
+/* parse_type reports an identifier in place of a type as an undefined type
+ * (exit 3); `position` is "line:column", `name` the identifier. */
+#define PROGRAM_UNDEFINED_TYPE(tokens, position, name)                     \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0),           \
+                     ERR_SEMANTIC_UNDEF,                                   \
+                     "Semantic error (undefined): " position               \
+                     ": Expected 'Int' or 'Double' or 'String' or 'Unit', " \
+                     "got identifier " name "\n")
+
 #define CALL_OK(tokens, expected) \
   EXPECT_CHILD_OK(run_tokens(PARSE_CALL, tokens, NULL, 0), expected)
 
@@ -347,48 +356,59 @@ UTEST(parser_prog, only_functions_at_top_level) {
 /* =========================================================== functions */
 
 UTEST(parser_functions, function_without_main) {
-  PROGRAM_OK(PROLOG "def f ( ) = 1 EOL", "(prog (def f () ? 1))");
+  PROGRAM_OK(PROLOG "def f ( ) = 1 EOL", "(prog (def f () ? (block 1)))");
 }
 
 UTEST(parser_functions, main_function) {
   PROGRAM_OK(PROLOG "@main def main ( ) : Unit = ( ) EOL",
-             "(prog (@main def main () Unit ()))");
+             "(prog (@main def main () Unit (block ())))");
 }
 
 UTEST(parser_functions, main_annotation_on_its_own_line) {
   PROGRAM_OK(PROLOG "@main EOL def main ( ) : Unit = ( ) EOL",
-             "(prog (@main def main () Unit ()))");
+             "(prog (@main def main () Unit (block ())))");
 }
 
 UTEST(parser_functions, functions_keep_their_order) {
   PROGRAM_OK(PROLOG
              "def a ( ) = 1 EOL @main def main ( ) : Unit = ( ) EOL "
              "def b ( ) = 2 EOL",
-             "(prog (def a () ? 1) (@main def main () Unit ()) "
-             "(def b () ? 2))");
+             "(prog (def a () ? (block 1)) (@main def main () Unit (block ())) "
+             "(def b () ? (block 2)))");
 }
 
 UTEST(parser_functions, more_main_annotations_are_left_to_semantics) {
   PROGRAM_OK(PROLOG "@main def a ( ) = 1 EOL @main def b ( ) = 2 EOL",
-             "(prog (@main def a () ? 1) (@main def b () ? 2))");
+             "(prog (@main def a () ? (block 1)) (@main def b () ? (block 2)))");
 }
 
 UTEST(parser_functions, block_body) {
   PROGRAM_OK(PROLOG "def f ( ) = EOL INDENT x EOL DEDENT def g ( ) = 1 EOL",
-             "(prog (def f () ? (block x)) (def g () ? 1))");
+             "(prog (def f () ? (block x)) (def g () ? (block 1)))");
 }
 
 UTEST(parser_functions, expression_body_starts) {
   // Predict(func-body-line) = First(expr)
-  PROGRAM_OK(PROLOG "def f ( ) = a EOL", "(prog (def f () ? a))");
-  PROGRAM_OK(PROLOG "def f ( ) = 1 EOL", "(prog (def f () ? 1))");
-  PROGRAM_OK(PROLOG "def f ( ) = 2.5 EOL", "(prog (def f () ? 2.5d))");
-  PROGRAM_OK(PROLOG "def f ( ) = \"s\" EOL", "(prog (def f () ? \"s\"))");
-  PROGRAM_OK(PROLOG "def f ( ) = ( ) EOL", "(prog (def f () ? ()))");
-  PROGRAM_OK(PROLOG "def f ( ) = ( a ) EOL", "(prog (def f () ? a))");
-  PROGRAM_OK(PROLOG "def f ( ) = - 1 EOL", "(prog (def f () ? (neg 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) = a EOL", "(prog (def f () ? (block a)))");
+  PROGRAM_OK(PROLOG "def f ( ) = 1 EOL", "(prog (def f () ? (block 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) = 2.5 EOL", "(prog (def f () ? (block 2.5d)))");
+  PROGRAM_OK(PROLOG "def f ( ) = \"s\" EOL",
+             "(prog (def f () ? (block \"s\")))");
+  PROGRAM_OK(PROLOG "def f ( ) = ( ) EOL", "(prog (def f () ? (block ())))");
+  PROGRAM_OK(PROLOG "def f ( ) = ( a ) EOL", "(prog (def f () ? (block a)))");
+  PROGRAM_OK(PROLOG "def f ( ) = - 1 EOL",
+             "(prog (def f () ? (block (neg 1))))");
   PROGRAM_OK(PROLOG "def f ( ) = g ( 1 ) + 1 EOL",
-             "(prog (def f () ? (+ (call g 1) 1)))");
+             "(prog (def f () ? (block (+ (call g 1) 1))))");
+}
+
+UTEST(parser_functions, expression_body_is_one_statement_block) {
+  // The block wrapped around a one-line body has exactly one statement, so
+  // semantics and codegen see the same shape as a block body.
+  PROGRAM_OK(PROLOG "def f ( ) = a + b EOL def g ( ) = EOL INDENT a + b EOL "
+                    "DEDENT",
+             "(prog (def f () ? (block (+ a b))) (def g () ? (block (+ a "
+             "b))))");
 }
 
 UTEST(parser_functions, invalid_main_annotation) {
@@ -461,27 +481,34 @@ UTEST(parser_functions, no_nested_functions) {
 /* ===================================================== params and types */
 
 UTEST(parser_params, one_parameter) {
-  PROGRAM_OK(PROLOG "def f ( a : Int ) = a EOL", "(prog (def f (a:Int) ? a))");
+  PROGRAM_OK(PROLOG "def f ( a : Int ) = a EOL",
+             "(prog (def f (a:Int) ? (block a)))");
 }
 
 UTEST(parser_params, every_parameter_type) {
   PROGRAM_OK(PROLOG
              "def f ( a : Int , b : Double , c : String , d : Unit ) : Double "
              "= a EOL",
-             "(prog (def f (a:Int b:Double c:String d:Unit) Double a))");
+             "(prog (def f (a:Int b:Double c:String d:Unit) Double (block "
+             "a)))");
 }
 
 UTEST(parser_params, every_return_type) {
-  PROGRAM_OK(PROLOG "def f ( ) : Int = 1 EOL", "(prog (def f () Int 1))");
-  PROGRAM_OK(PROLOG "def f ( ) : Double = 1 EOL", "(prog (def f () Double 1))");
-  PROGRAM_OK(PROLOG "def f ( ) : String = 1 EOL", "(prog (def f () String 1))");
-  PROGRAM_OK(PROLOG "def f ( ) : Unit = 1 EOL", "(prog (def f () Unit 1))");
+  PROGRAM_OK(PROLOG "def f ( ) : Int = 1 EOL",
+             "(prog (def f () Int (block 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) : Double = 1 EOL",
+             "(prog (def f () Double (block 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) : String = 1 EOL",
+             "(prog (def f () String (block 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) : Unit = 1 EOL",
+             "(prog (def f () Unit (block 1)))");
 }
 
 UTEST(parser_params, trailing_comma_is_left_to_scanner) {
-  PROGRAM_OK(PROLOG "def f ( a : Int , ) = a EOL", "(prog (def f (a:Int) ? a))");
+  PROGRAM_OK(PROLOG "def f ( a : Int , ) = a EOL",
+             "(prog (def f (a:Int) ? (block a)))");
   PROGRAM_OK(PROLOG "def f ( a : Int , b : Int , ) = a EOL",
-             "(prog (def f (a:Int b:Int) ? a))");
+             "(prog (def f (a:Int b:Int) ? (block a)))");
 }
 
 UTEST(parser_params, invalid_parameters) {
@@ -507,15 +534,17 @@ UTEST(parser_params, invalid_parameters) {
 }
 
 UTEST(parser_params, invalid_types) {
-  // Boolean is not a type in the basic assignment, identifiers never are.
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( a : Boolean ) = 1 EOL",
-                            "got 'Boolean'");
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( a : Integer ) = 1 EOL",
-                            "got identifier Integer");
+  // Boolean is a keyword but not a type in the basic assignment (syntax
+  // error); an identifier is a use of an undefined type (exit 3).
+  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : Boolean ) = 1 EOL",
+                       "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
+                       "'String' or 'Unit', got 'Boolean' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) : Boolean = 1 EOL",
                             "got 'Boolean'");
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) : x = 1 EOL",
-                            "got identifier x");
+  PROGRAM_UNDEFINED_TYPE(PROLOG "def f ( a : Integer ) = 1 EOL", "2:6",
+                         "Integer");
+  PROGRAM_UNDEFINED_TYPE(PROLOG "def f ( ) : x = 1 EOL", "2:6", "x");
+  PROGRAM_UNDEFINED_TYPE(IN_MAIN("val x : Foo = 1 EOL"), "3:5", "Foo");
 }
 
 /* ============================================================== blocks */
@@ -747,7 +776,7 @@ UTEST(parser_if_while, if_as_function_body_end) {
                     "DEDENT else EOL INDENT return 2 EOL DEDENT DEDENT "
                     "def g ( ) = 1 EOL",
              "(prog (def f () ? (block (if a (block (return 1)) (block "
-             "(return 2))))) (def g () ? 1))");
+             "(return 2))))) (def g () ? (block 1)))");
 }
 
 UTEST(parser_if_while, while_loop) {
@@ -924,7 +953,8 @@ static void positions_body(const void* context) {
     exit(253);
   }
   char out[1024] = "";
-  write_positions(parse_program(&ast), out, sizeof(out));
+  parse_program(&ast);
+  write_positions(ast.root, out, sizeof(out));
   fputs(out, stdout);
   ast_destroy(&ast);
 }
@@ -951,6 +981,43 @@ UTEST(parser_ast, nodes_keep_token_positions) {
                   "block@8:2 while@8:2 id@8:3 block@9:2 literal@9:2 ");
 }
 
+UTEST(parser_ast, expression_body_block_takes_expression_position) {
+  ChildResult result;
+  run_child(positions_body, PROLOG "def f ( ) = a + 1 EOL", NULL, &result);
+  EXPECT_CHILD_OK(&result,
+                  "prog@2:2 def@2:2 block@2:7 binary@2:7 id@2:6 literal@2:8 ");
+}
+
+/** @brief Child: parse_program on a zeroed Ast, prints the AST. When
+ * *context is true, the first malloc (the arena of ast_init) fails. */
+static void zeroed_ast_body(const void* context) {
+  inject_tokens(PROLOG "def f ( ) = 1 EOL");
+  Ast ast = {0};
+  if (*(const bool*)context) {
+    test_fail_malloc_after(0);
+  }
+  parse_program(&ast);
+  char out[256] = "";
+  ast_to_text(ast.root, out, sizeof(out));
+  fputs(out, stdout);
+  ast_destroy(&ast);
+}
+
+UTEST(parser_program, initializes_a_zeroed_ast) {
+  ChildResult result;
+  bool fail = false;
+  run_child(zeroed_ast_body, &fail, NULL, &result);
+  EXPECT_CHILD_OK(&result, "(prog (def f () ? (block 1)))");
+}
+
+UTEST(parser_program, ast_initialization_failure) {
+  ChildResult result;
+  bool fail = true;
+  run_child(zeroed_ast_body, &fail, NULL, &result);
+  EXPECT_CHILD_ERROR(&result, ERR_COMPILER_INTERNAL,
+                     "Internal compiler error: Failed to initialize an ast\n");
+}
+
 UTEST(parser_ast, literal_values) {
   PROGRAM_OK(IN_MAIN("print ( 0 , 2147483647 , 0.125 , 1e3 , \"\" , "
                      "\"a b\" ) EOL"),
@@ -963,14 +1030,17 @@ UTEST(parser_ast, literal_values) {
  * comments list the allocations in the order the parser makes them. */
 
 UTEST(parser_failures, function_definition_nodes) {
-  // 0 param a, 1 append param, 2 a, 3 def f, 4 append def, 5 program
+  // 0 param a, 1 append param, 2 a, 3 append a to the body block, 4 body
+  // block, 5 def f, 6 append def, 7 program
   const char* tokens = PROLOG "def f ( a : Int ) = a EOL";
   PROGRAM_INTERNAL_ERROR(tokens, 0, "Failed to create a param node.");
   PROGRAM_INTERNAL_ERROR(tokens, 1, "Failed to append a param node.");
-  PROGRAM_INTERNAL_ERROR(tokens, 3,
+  PROGRAM_INTERNAL_ERROR(tokens, 3, "Failed to append an expression node.");
+  PROGRAM_INTERNAL_ERROR(tokens, 4, "Failed to create a block node.");
+  PROGRAM_INTERNAL_ERROR(tokens, 5,
                          "Failed to create a function definition node.");
-  PROGRAM_INTERNAL_ERROR(tokens, 4, "Failed to append a node.");
-  PROGRAM_INTERNAL_ERROR(tokens, 5, "Failed to create program node.");
+  PROGRAM_INTERNAL_ERROR(tokens, 6, "Failed to append a node.");
+  PROGRAM_INTERNAL_ERROR(tokens, 7, "Failed to create program node.");
 }
 
 UTEST(parser_failures, statement_nodes) {

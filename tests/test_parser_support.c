@@ -462,7 +462,8 @@ static void token_run_body(const void* context) {
       node = parse_func_call(&parser);
       break;
     default:
-      node = parse_program(&ast);
+      parse_program(&ast);
+      node = ast.root;
       break;
   }
   size_t live = test_stop_allocation_tracking();
@@ -470,11 +471,7 @@ static void token_run_body(const void* context) {
   static char text[CHILD_OUTPUT_SIZE];
   ast_to_text(node, text, sizeof(text));
   fputs(text, stdout);
-  if (run->target == PARSE_PROGRAM) {
-    if (ast.root != node) {
-      fputs(" [ast root not set]", stdout);
-    }
-  } else {
+  if (run->target != PARSE_PROGRAM) {
     printf(" @ %s", token_type_to_str(parser.current.type));
   }
   if (live != 0) {
@@ -497,13 +494,10 @@ static void source_run_body(const void* context) {
   if (!ast_init(&ast, AST_ARENA_SIZE)) {
     exit(CHILD_SETUP_FAILED);
   }
-  AstNode* root = parse_program(&ast);
+  parse_program(&ast);
   static char text[CHILD_OUTPUT_SIZE];
-  ast_to_text(root, text, sizeof(text));
+  ast_to_text(ast.root, text, sizeof(text));
   fputs(text, stdout);
-  if (ast.root != root) {
-    fputs(" [ast root not set]", stdout);
-  }
 }
 
 const ChildResult* run_source(const char* source) {
@@ -520,6 +514,9 @@ bool has_error_prefix(const char* text, int code) {
       break;
     case 2:
       prefix = "Syntactic error: ";
+      break;
+    case 3:
+      prefix = "Semantic error (undefined): ";
       break;
     case 99:
       prefix = "Internal compiler error: ";

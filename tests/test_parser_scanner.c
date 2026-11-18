@@ -187,7 +187,7 @@ UTEST(parser_scanner_examples, strings) {
             "(if (> length 3) (block (= end 3)) (block ())) "
             "(if (== length 0) (block (return \"\")) "
             "(block (return (call subStr text 0 end)))))) "
-            "(def halfLength (length:Int) Double (/ length 2d)) "
+            "(def halfLength (length:Int) Double (block (/ length 2d))) "
             "(def showLine (text:String) Unit (block (call print text) "
             "(call print \"\n\"))) "
             "(@main def stringsExample () Unit (block "
@@ -247,7 +247,7 @@ UTEST(parser_scanner_layout, grammar_example) {
             "    print(f(2) + 1)\n"
             "def f(a: Int): Int = a * 3\n",
             "(prog (@main def main () Unit (block (call print (+ (call f 2) "
-            "1)))) (def f (a:Int) Int (* a 3)))");
+            "1)))) (def f (a:Int) Int (block (* a 3))))");
 }
 
 UTEST(parser_scanner_layout, comments_blank_lines_and_main_on_own_line) {
@@ -313,8 +313,9 @@ UTEST(parser_scanner_layout, every_function_form) {
             "def c(): Unit =\n"
             "  ()\n"
             "@main def main(): Unit = c()\n",
-            "(prog (def a () ? 1) (def b (x:Int y:Double) String \"s\") "
-            "(def c () Unit (block ())) (@main def main () Unit (call c)))");
+            "(prog (def a () ? (block 1)) (def b (x:Int y:Double) String "
+            "(block \"s\")) (def c () Unit (block ())) "
+            "(@main def main () Unit (block (call c))))");
 }
 
 UTEST(parser_scanner_layout, expressions) {
@@ -341,7 +342,7 @@ UTEST(parser_scanner_newlines, newlines_inside_parentheses) {
             "    2)\n"
             "  print(add(\n"
             "    x, 2))\n",
-            "(prog (def add (a:Int b:Int) Int (+ a b)) "
+            "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
             "(@main def main () Unit (block (val x:? (+ 1 2)) "
             "(call print (call add x 2)))))");
 }
@@ -357,7 +358,7 @@ UTEST(parser_scanner_newlines, trailing_comma_before_newline) {
             "    1,\n"
             "    2,\n"
             "  ))\n",
-            "(prog (def add (a:Int b:Int) Int (+ a b)) "
+            "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
             "(@main def main () Unit (block (call print (call add 1 2)))))");
 }
 
@@ -406,6 +407,7 @@ UTEST(parser_scanner_errors, function_definition) {
   SOURCE_ERROR("import ifj26.*\ndef f(): Int\n  1\n", ERR_SYNTAX);
   SOURCE_ERROR("import ifj26.*\ndef f(a) = 1\n", ERR_SYNTAX);
   SOURCE_ERROR("import ifj26.*\ndef f(a: Boolean) = 1\n", ERR_SYNTAX);
+  SOURCE_ERROR("import ifj26.*\ndef f(a: Integer) = 1\n", ERR_SEMANTIC_UNDEF);
   SOURCE_ERROR("import ifj26.*\ndef f() = val x = 1\n", ERR_SYNTAX);
 }
 

@@ -369,11 +369,12 @@ static AstNode* parse_func_body(Parser* parser) {
       AstNode* expr = parse_expr(parser);
       parser_expect(parser, TOKEN_EOL);
       AstList expr_list = {0};
-      /* expresion in single-line function definition is wrapped into a block so
-       * that precedence analysis and codege do not have to distinguish between
-       * a single-line and multi-line function definition*/
+      /* expression in single-line function definition is wrapped into a block
+       * so that semantic analysis and codegen do not have to distinguish
+       * between a single-line and multi-line function definition*/
       if (!ast_list_append(parser->ast, &expr_list, expr)) {
-        error_exit(ERR_COMPILER_INTERNAL, "Failed to append a expresion node.");
+        error_exit(ERR_COMPILER_INTERNAL,
+                   "Failed to append an expression node.");
       }
       AstNode* node = ast_create_block(parser->ast, &expr_list);
       if (node == NULL) {
@@ -439,16 +440,22 @@ static DataType parse_type(Parser* parser) {
     case TOKEN_KW_UNIT:
       parser_expect(parser, TOKEN_KW_UNIT);
       return TYPE_UNIT;
-    default: {
+    case TOKEN_IDENTIFIER: {  // error 3
+      const char* identifier = "";
+      if (parser->current.value.str_value != NULL) {
+        identifier = parser->current.value.str_value;
+      }
       char buff[512];
-      snprintf(
-          buff, sizeof(buff),
-          "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit', got %s",
-          (unsigned long)parser->current.line,
-          (unsigned long)parser->current.horizontal_pos,
-          token_type_to_str(parser->current.type));
+      snprintf(buff, sizeof(buff),
+               "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit', "
+               "got %s %s",
+               (unsigned long)parser->current.line,
+               (unsigned long)parser->current.horizontal_pos,
+               token_type_to_str(parser->current.type), identifier);
       error_exit(ERR_SEMANTIC_UNDEF, buff);
     }
+    default:  // error 2
+      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit'");
   }
 }
 
