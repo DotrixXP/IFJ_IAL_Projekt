@@ -525,7 +525,8 @@ static bool gen_builtin_call(CGContext* context, const AstNode* node,
       }
 
     case BUILTIN_TO_INT:
-      return emit_line(context, "FLOAT2INTS");
+      return convert_top(context, arg_type, TYPE_DOUBLE) &&
+             emit_line(context, "FLOAT2INTS");
 
     case BUILTIN_STR_LENGTH:
       return emit_line(context, "POPS " TMP1) &&
@@ -959,5 +960,5 @@ bool cgen_generate(const Ast* ast, FILE* output) {
   }
 
   free(context.bindings);
-  return !context.failed;
+  return !context.failed && fflush(output) == 0;
 }

@@ -1234,6 +1234,15 @@ UTEST_F(codegen, to_str_depends_on_argument_type) {
   EXPECT_CODE(output, "PUSHS string@s\nPOPS GF@$discard\n");
 }
 
+UTEST_F(codegen, to_int_widens_int_argument) {
+  Ast* ast = &utest_fixture->ast;
+  main_program(ast, block(ast, NODES(call(ast, "toInt",
+                                          NODES(lit_int(ast, 42))))));
+  ASSERT_FALSE(build_failed);
+  ASSERT_TRUE(generate(ast, output, sizeof(output)));
+  EXPECT_CODE(output, "PUSHS int@42\nINT2FLOATS\nFLOAT2INTS\n");
+}
+
 UTEST_F(codegen, conversion_and_string_builtins) {
   Ast* ast = &utest_fixture->ast;
   main_program(
@@ -1453,6 +1462,7 @@ static void build_kitchen_sink_program(Ast* ast) {
                   call(ast, "unitRet", NO_NODES),
                   call(ast, "stmtBody", NO_NODES),
                   call(ast, "neg", NODES(lit_int(ast, 2))),
+                  call(ast, "toInt", NODES(lit_int(ast, 7))),
                   call(ast, "readInt", NO_NODES),
                   call(ast, "subStr", NODES(id(ast, "s"), lit_int(ast, 0),
                                             lit_int(ast, 1))),
