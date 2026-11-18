@@ -22,7 +22,7 @@ typedef enum {
   FUNCTION_VISITED,
 } FunctionRecursiveState;
 
-typedef struct {
+typedef struct FunctionSymbol {
   DataType return_type;
   const char* name;
   const char* normalized_name;
@@ -31,6 +31,7 @@ typedef struct {
   DataType* params_types;
   bool has_explicit_return_type;
   FunctionRecursiveState recursive_state;
+  const struct FunctionSymbol* recursion_search_start;
   AstNode*
       ast_node;  // Pointer to the AST node representing the function definition
 } FunctionSymbol;

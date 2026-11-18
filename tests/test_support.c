@@ -28,6 +28,8 @@ static Failure realloc_failure;
 static Failure append_failure;
 static Failure stack_peek_failure;
 static Failure snprintf_failure;
+static bool malloc_size_failure_armed;
+static size_t malloc_failure_size;
 
 enum { TRACKED_ALLOCATION_LIMIT = 512 };
 static void* tracked_allocations[TRACKED_ALLOCATION_LIMIT];
@@ -89,6 +91,11 @@ void test_fail_malloc_after(size_t successful_calls) {
   malloc_failure = (Failure){true, successful_calls};
 }
 
+void test_fail_malloc_of_size(size_t size) {
+  malloc_failure_size = size;
+  malloc_size_failure_armed = true;
+}
+
 void test_fail_arena_after(size_t successful_calls) {
   arena_failure = (Failure){true, successful_calls};
 }
@@ -111,6 +118,7 @@ void test_fail_snprintf_after(size_t successful_calls) {
 
 void test_reset_failures(void) {
   malloc_failure = (Failure){0};
+  malloc_size_failure_armed = false;
   arena_failure = (Failure){0};
   realloc_failure = (Failure){0};
   append_failure = (Failure){0};
@@ -127,6 +135,10 @@ int32_t __real_string_append(DynamicString* value, const char* text);
 bool __real_stack_peek(const Stack* stack, StackItem* item);
 
 void* __wrap_malloc(size_t size) {
+  if (malloc_size_failure_armed && size == malloc_failure_size) {
+    malloc_size_failure_armed = false;
+    return NULL;
+  }
   void* pointer = should_fail(&malloc_failure) ? NULL : __real_malloc(size);
   track_allocation(pointer);
   return pointer;
