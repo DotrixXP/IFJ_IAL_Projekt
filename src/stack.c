@@ -41,13 +41,31 @@ void stack_destroy(Stack *stack) {
     }
 }
 
-StackItem *create_stack_item(int64_t value) {
+static StackItem *alloc_stack_item(StackItemKind kind) {
     StackItem *item = (StackItem *)malloc(sizeof(StackItem));
     if (item == NULL) {
         return NULL;
     }
 
-    item->data = value;
+    item->kind = kind;
+
+    return item;
+}
+
+StackItem *create_int_stack_item(int64_t value) {
+    StackItem *item = alloc_stack_item(ITEM_KIND_INT);
+    if (item != NULL) {
+        item->type.int_value = value;
+    }
+
+    return item;
+}
+
+StackItem *create_table_stack_item(HashTable *table) {
+    StackItem *item = alloc_stack_item(ITEM_KIND_HASH_TABLE);
+    if (item != NULL) {
+        item->type.table_value = table;
+    }
 
     return item;
 }

@@ -489,6 +489,11 @@ UTEST(scanner, main_annotation_preserves_eol_and_ends_at_eof) {
              P(AT_MAIN, 2, 5), P(EOL, 2, 5));
 }
 
+UTEST(scanner, main_without_at_is_an_identifier) {
+  CHECK_TEXT("main main2 main_ MAIN", ID("main"), ID("main2"), ID("main_"),
+             ID("MAIN"), K(EOL));
+}
+
 UTEST(scanner, identifiers_and_keyword_boundaries) {
   CHECK_TEXT("n result factorialIterative readInt toStr _value value2 ifj26 "
              "definitely then2 IntValue int MAIN left_right",
@@ -508,6 +513,14 @@ UTEST(scanner, main_function_and_unit_literal) {
              ID("run"), K(LPAREN), K(RPAREN), K(COLON), K(KW_UNIT),
              K(ASSIGN), K(EOL), K(INDENT), K(LPAREN), K(RPAREN), K(EOL),
              K(DEDENT));
+}
+
+UTEST(scanner, main_annotation_on_separate_line_before_function) {
+  /* IFJ26 section 2.1 permits both annotation layouts and any function name. */
+  CHECK_TEXT("@main\ndef entryPoint(): Unit =\n  ()\n",
+             K(AT_MAIN), K(EOL), K(KW_DEF), ID("entryPoint"), K(LPAREN),
+             K(RPAREN), K(COLON), K(KW_UNIT), K(ASSIGN), K(EOL),
+             K(INDENT), K(LPAREN), K(RPAREN), K(EOL), K(DEDENT));
 }
 
 UTEST(scanner, empty_and_ascii_strings) {
@@ -839,6 +852,28 @@ REJECT_TEST(main_annotation_with_suffix, "@mainExtra")
 REJECT_TEST(incomplete_main_annotation_m, "@m")
 REJECT_TEST(incomplete_main_annotation_ma, "@ma")
 REJECT_TEST(incomplete_main_annotation_mai, "@mai")
+
+/* IFJ26 sections 1 and 2.1: @main is case-sensitive and contiguous.
+ * A mismatch at any position must fail, even if "main" follows it. */
+REJECT_TEST(main_annotation_must_not_restart_after_mismatch_m, "@mxmain")
+REJECT_TEST(main_annotation_must_not_restart_after_mismatch_ma, "@maxmain")
+REJECT_TEST(main_annotation_must_not_restart_after_mismatch_mai, "@maixmain")
+REJECT_TEST(main_annotation_wrong_second_letter, "@mxin")
+REJECT_TEST(main_annotation_wrong_third_letter, "@maxn")
+REJECT_TEST(main_annotation_wrong_fourth_letter, "@maix")
+REJECT_TEST(lone_annotation_marker, "@")
+REJECT_TEST(main_annotation_space_after_at, "@ main")
+REJECT_TEST(main_annotation_tab_after_at, "@\tmain")
+REJECT_TEST(main_annotation_newline_after_at, "@\nmain")
+REJECT_TEST(main_annotation_space_inside_name, "@m main")
+REJECT_TEST(main_annotation_tab_inside_name, "@ma\tmain")
+REJECT_TEST(main_annotation_newline_inside_name, "@mai\nmain")
+REJECT_TEST(main_annotation_uppercase_m, "@Main")
+REJECT_TEST(main_annotation_uppercase_a, "@mAin")
+REJECT_TEST(main_annotation_uppercase_i, "@maIn")
+REJECT_TEST(main_annotation_uppercase_n, "@maiN")
+REJECT_TEST(main_annotation_with_digit_suffix, "@main2")
+REJECT_TEST(main_annotation_with_underscore_suffix, "@main_")
 
 UTEST(scanner_rejects, tab_before_every_token_kind) {
   const char* token_starts[] = {

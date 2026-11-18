@@ -32,7 +32,7 @@ UTEST(stack, initialize_handles_allocation_failures) {
 
 UTEST(stack, create_item_handles_allocation_failure) {
   test_fail_malloc_after(0);
-  StackItem* item = create_stack_item(42);
+  StackItem* item = create_int_stack_item(42);
   test_reset_failures();
 
   ASSERT_EQ(NULL, item);
@@ -40,17 +40,17 @@ UTEST(stack, create_item_handles_allocation_failure) {
 }
 
 UTEST(stack, create_and_destroy_item) {
-  StackItem* item = create_stack_item(42);
+  StackItem* item = create_int_stack_item(42);
 
   ASSERT_NE(NULL, item);
-  ASSERT_EQ(42, item->data);
+  ASSERT_EQ(42, item->type.int_value);
   destroy_stack_item(item);
   destroy_stack_item(NULL);
 }
 
 UTEST(stack, reject_null_arguments) {
   Stack* stack = stack_init();
-  StackItem* item = create_stack_item(42);
+  StackItem* item = create_int_stack_item(42);
   StackItem output = {0};
 
   ASSERT_NE(NULL, stack);
@@ -64,7 +64,7 @@ UTEST(stack, reject_null_arguments) {
   ASSERT_TRUE(stack_push(stack, item));
   ASSERT_FALSE(stack_pop(NULL));
   ASSERT_TRUE(stack_peek(stack, &output));
-  ASSERT_EQ(42, output.data);
+  ASSERT_EQ(42, output.type.int_value);
   ASSERT_TRUE(stack_pop(stack));
   ASSERT_FALSE(stack_pop(stack));
 
@@ -78,14 +78,14 @@ UTEST(stack, pop_and_peek_follow_lifo_order) {
 
   ASSERT_NE(NULL, stack);
   for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
-    StackItem* item = create_stack_item(values[i]);
+    StackItem* item = create_int_stack_item(values[i]);
     ASSERT_NE(NULL, item);
     ASSERT_TRUE(stack_push(stack, item));
   }
 
   for (size_t i = sizeof(values) / sizeof(values[0]); i > 0; --i) {
     ASSERT_TRUE(stack_peek(stack, &output));
-    ASSERT_EQ(values[i - 1], output.data);
+    ASSERT_EQ(values[i - 1], output.type.int_value);
     ASSERT_TRUE(stack_pop(stack));
   }
 
@@ -101,29 +101,29 @@ UTEST(stack, failed_growth_preserves_stack_and_item) {
 
   ASSERT_NE(NULL, stack);
   for (int i = 0; i < initial_capacity; ++i) {
-    StackItem* item = create_stack_item(i);
+    StackItem* item = create_int_stack_item(i);
     ASSERT_NE(NULL, item);
     ASSERT_TRUE(stack_push(stack, item));
   }
 
-  StackItem* extra = create_stack_item(42);
+  StackItem* extra = create_int_stack_item(42);
   ASSERT_NE(NULL, extra);
   test_fail_realloc_after(0);
   bool pushed = stack_push(stack, extra);
   test_reset_failures();
   ASSERT_FALSE(pushed);
-  ASSERT_EQ(42, extra->data);
+  ASSERT_EQ(42, extra->type.int_value);
 
   ASSERT_TRUE(stack_peek(stack, &output));
-  ASSERT_EQ(initial_capacity - 1, output.data);
+  ASSERT_EQ(initial_capacity - 1, output.type.int_value);
   ASSERT_TRUE(stack_push(stack, extra));
   ASSERT_TRUE(stack_peek(stack, &output));
-  ASSERT_EQ(42, output.data);
+  ASSERT_EQ(42, output.type.int_value);
 
   ASSERT_TRUE(stack_pop(stack));
   for (int i = initial_capacity - 1; i >= 0; --i) {
     ASSERT_TRUE(stack_peek(stack, &output));
-    ASSERT_EQ(i, output.data);
+    ASSERT_EQ(i, output.type.int_value);
     ASSERT_TRUE(stack_pop(stack));
   }
   ASSERT_FALSE(stack_pop(stack));
@@ -137,7 +137,7 @@ UTEST(stack, grows_and_reuses_storage) {
 
   ASSERT_NE(NULL, stack);
   for (int i = 0; i < item_count; ++i) {
-    StackItem* item = create_stack_item(i * 3 - 20);
+    StackItem* item = create_int_stack_item(i * 3 - 20);
     ASSERT_NE(NULL, item);
     ASSERT_TRUE(stack_push(stack, item));
   }
@@ -145,7 +145,7 @@ UTEST(stack, grows_and_reuses_storage) {
 
   for (int i = item_count - 1; i >= 0; --i) {
     ASSERT_TRUE(stack_peek(stack, &output));
-    ASSERT_EQ(i * 3 - 20, output.data);
+    ASSERT_EQ(i * 3 - 20, output.type.int_value);
     ASSERT_TRUE(stack_pop(stack));
   }
 
@@ -153,12 +153,12 @@ UTEST(stack, grows_and_reuses_storage) {
   ASSERT_FALSE(stack_pop(stack));
   size_t grown_capacity = stack->size;
   for (int i = 0; i < item_count; ++i) {
-    ASSERT_TRUE(stack_push(stack, create_stack_item(i)));
+    ASSERT_TRUE(stack_push(stack, create_int_stack_item(i)));
   }
   ASSERT_EQ(grown_capacity, stack->size);
   for (int i = item_count - 1; i >= 0; --i) {
     ASSERT_TRUE(stack_peek(stack, &output));
-    ASSERT_EQ(i, output.data);
+    ASSERT_EQ(i, output.type.int_value);
     ASSERT_TRUE(stack_pop(stack));
   }
   ASSERT_FALSE(stack_peek(stack, &output));
@@ -169,11 +169,11 @@ UTEST(stack, peek_copies_without_removing_or_modifying_the_item) {
   Stack* stack = stack_init();
   StackItem output = {0};
   ASSERT_NE(NULL, stack);
-  ASSERT_TRUE(stack_push(stack, create_stack_item(42)));
+  ASSERT_TRUE(stack_push(stack, create_int_stack_item(42)));
   ASSERT_TRUE(stack_peek(stack, &output));
-  output.data = -1;
+  output.type.int_value = -1;
   ASSERT_TRUE(stack_peek(stack, &output));
-  ASSERT_EQ(42, output.data);
+  ASSERT_EQ(42, output.type.int_value);
   ASSERT_EQ((size_t)1, stack->top);
   ASSERT_TRUE(stack_pop(stack));
   ASSERT_FALSE(stack_peek(stack, &output));
@@ -187,14 +187,14 @@ UTEST(stack, independent_stacks_do_not_share_items) {
 
   ASSERT_NE(NULL, first);
   ASSERT_NE(NULL, second);
-  ASSERT_TRUE(stack_push(first, create_stack_item(42)));
-  ASSERT_TRUE(stack_push(second, create_stack_item(-17)));
+  ASSERT_TRUE(stack_push(first, create_int_stack_item(42)));
+  ASSERT_TRUE(stack_push(second, create_int_stack_item(-17)));
 
   ASSERT_TRUE(stack_peek(first, &output));
-  ASSERT_EQ(42, output.data);
+  ASSERT_EQ(42, output.type.int_value);
   ASSERT_TRUE(stack_pop(first));
   ASSERT_TRUE(stack_peek(second, &output));
-  ASSERT_EQ(-17, output.data);
+  ASSERT_EQ(-17, output.type.int_value);
   ASSERT_TRUE(stack_pop(second));
 
   stack_destroy(first);
@@ -206,7 +206,7 @@ UTEST(stack, destroy_populated_stack) {
 
   ASSERT_NE(NULL, stack);
   for (int i = 0; i < 32; ++i) {
-    ASSERT_TRUE(stack_push(stack, create_stack_item(i)));
+    ASSERT_TRUE(stack_push(stack, create_int_stack_item(i)));
   }
   stack_destroy(stack);
 }

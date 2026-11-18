@@ -52,7 +52,7 @@
 
 #define PROGRAM_INTERNAL_ERROR(tokens, after, message)                   \
   EXPECT_CHILD_ERROR(                                                    \
-      run_tokens(PARSE_PROGRAM, tokens, test_fail_arena_alloc_after,     \
+      run_tokens(PARSE_PROGRAM, tokens, test_fail_arena_after,     \
                  after),                                                 \
       ERR_COMPILER_INTERNAL, "Internal compiler error: " message "\n")
 
@@ -1007,10 +1007,10 @@ UTEST(parser_failures, while_nodes) {
 UTEST(parser_failures, call_nodes) {
   // 0 a, 1 append argument, 2 call
   EXPECT_CHILD_ERROR(
-      run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_alloc_after, 1),
+      run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_after, 1),
       ERR_COMPILER_INTERNAL, "Internal compiler error: Failed to append a node.\n");
   EXPECT_CHILD_ERROR(
-      run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_alloc_after, 2),
+      run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_after, 2),
       ERR_COMPILER_INTERNAL,
       "Internal compiler error: Failed to create a call node.\n");
 }

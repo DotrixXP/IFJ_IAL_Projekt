@@ -438,30 +438,30 @@ UTEST(parser_expr_failures, malloc) {
 }
 
 UTEST(parser_expr_failures, operand_node) {
-  EXPR_INTERNAL_ERROR("a EOL", test_fail_arena_alloc_after, 0,
+  EXPR_INTERNAL_ERROR("a EOL", test_fail_arena_after, 0,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "identifier in E->i reduce rule.");
-  EXPR_INTERNAL_ERROR("1 EOL", test_fail_arena_alloc_after, 0,
+  EXPR_INTERNAL_ERROR("1 EOL", test_fail_arena_after, 0,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "identifier in E->i reduce rule.");
 }
 
 UTEST(parser_expr_failures, unary_node) {
   // Arena allocation 0 = a, 1 = unary minus.
-  EXPR_INTERNAL_ERROR("- a EOL", test_fail_arena_alloc_after, 1,
+  EXPR_INTERNAL_ERROR("- a EOL", test_fail_arena_after, 1,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "unary operation in E->-tE reduce rule.");
 }
 
 UTEST(parser_expr_failures, binary_node) {
   // Arena allocation 0 = a, 1 = b, 2 = a + b.
-  EXPR_INTERNAL_ERROR("a + b EOL", test_fail_arena_alloc_after, 2,
+  EXPR_INTERNAL_ERROR("a + b EOL", test_fail_arena_after, 2,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "binary operation in E->E[operation]E reduce rule.");
 }
 
 UTEST(parser_expr_failures, unit_node) {
-  EXPR_INTERNAL_ERROR("( ) EOL", test_fail_arena_alloc_after, 0,
+  EXPR_INTERNAL_ERROR("( ) EOL", test_fail_arena_after, 0,
                       "parser_expr.c->parse_expr(): failed to create a node "
                       "for UNIT literal.");
 }

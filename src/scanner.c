@@ -130,7 +130,7 @@ static void process_line_indentation(void) {
     error_exit(ERR_COMPILER_INTERNAL, "Failed to inspect indentation stack");
   }
 
-  int64_t top_indent_level = top_item.data;
+  int64_t top_indent_level = top_item.type.int_value;
 
   if (parenthesis_depth > 0) {
     if (line_starts_with_closing_bracket) {
@@ -139,7 +139,7 @@ static void process_line_indentation(void) {
         error_exit(ERR_COMPILER_INTERNAL,
                    "Failed to inspect bracket indentation stack");
       }
-      if (current_indent_level != bracket_base.data) {
+      if (current_indent_level != bracket_base.type.int_value) {
         error_exit(ERR_LEX, "Invalid indentation level inside brackets");
       }
     } else if (current_indent_level <= logical_line_indent) {
@@ -150,7 +150,7 @@ static void process_line_indentation(void) {
   }
 
   if (current_indent_level > top_indent_level) {
-    StackItem* item = create_stack_item(current_indent_level);
+    StackItem* item = create_int_stack_item(current_indent_level);
     if (item == NULL || !stack_push(indent_stack, item)) {
       destroy_stack_item(item);
       error_exit(ERR_COMPILER_INTERNAL, "Failed to push indent level");
@@ -162,13 +162,13 @@ static void process_line_indentation(void) {
 
   if (current_indent_level < top_indent_level) {
     while (stack_peek(indent_stack, &top_item) &&
-           top_item.data > current_indent_level) {
+           top_item.type.int_value > current_indent_level) {
       stack_pop(indent_stack);
       pending_dedents++;
     }
 
     if (!stack_peek(indent_stack, &top_item) ||
-        top_item.data != current_indent_level) {
+        top_item.type.int_value != current_indent_level) {
       error_exit(ERR_LEX, "Invalid indentation level");
     }
   }
@@ -183,7 +183,7 @@ Token get_next_token(void) {
     if (indent_stack == NULL) {
       error_exit(ERR_COMPILER_INTERNAL, "Failed to initialize indent stack");
     }
-    bool success = stack_push(indent_stack, create_stack_item(0));
+    bool success = stack_push(indent_stack, create_int_stack_item(0));
     if (!success) {
       error_exit(ERR_COMPILER_INTERNAL, "Failed to push initial indent level");
     }
@@ -319,7 +319,7 @@ Token get_next_token(void) {
             }
           }
 
-          StackItem* item = create_stack_item(current_indent_level);
+          StackItem* item = create_int_stack_item(current_indent_level);
           if (item == NULL || !stack_push(bracket_indent_stack, item)) {
             destroy_stack_item(item);
             error_exit(ERR_COMPILER_INTERNAL,
@@ -728,10 +728,8 @@ Token get_next_token(void) {
               }
             }
           }
-        } else {
-          error_exit(ERR_LEX, "Invalid character after '@'");
         }
-        continue;
+        error_exit(ERR_LEX, "Invalid character after '@'");
       case STATE_BLOCK_COMMENT:
         if (character == EOF) {
           error_exit(ERR_LEX, "Unexpected end of file in block comment");
