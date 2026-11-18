@@ -1,5 +1,8 @@
 CC = gcc
-CFLAGS = -std=c99 -Wall -Wextra -Werror -pedantic -O2 -MMD -MP
+# -fno-builtin-snprintf: tests replace snprintf through --wrap=snprintf, so GCC
+# must not optimize away the return-value checks based on the real snprintf.
+# Application objects are shared with the test runner, so it applies to all.
+CFLAGS = -std=c99 -Wall -Wextra -Werror -pedantic -O2 -fno-builtin-snprintf -MMD -MP
 
 SRC_DIR = src
 BIN_DIR = bin
