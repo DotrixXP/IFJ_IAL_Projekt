@@ -139,7 +139,7 @@ static void process_line_indentation(void) {
         error_exit(ERR_COMPILER_INTERNAL,
                    "Failed to inspect bracket indentation stack");
       }
-      if (current_indent_level != bracket_base.data) {
+      if (current_indent_level != bracket_base.type.int_value) {
         error_exit(ERR_LEX, "Invalid indentation level inside brackets");
       }
     } else if (current_indent_level <= logical_line_indent) {
@@ -168,7 +168,7 @@ static void process_line_indentation(void) {
     }
 
     if (!stack_peek(indent_stack, &top_item) ||
-        top_item.data != current_indent_level) {
+        top_item.type.int_value != current_indent_level) {
       error_exit(ERR_LEX, "Invalid indentation level");
     }
   }
@@ -319,7 +319,7 @@ Token get_next_token(void) {
             }
           }
 
-          StackItem* item = create_stack_item(current_indent_level);
+          StackItem* item = create_int_stack_item(current_indent_level);
           if (item == NULL || !stack_push(bracket_indent_stack, item)) {
             destroy_stack_item(item);
             error_exit(ERR_COMPILER_INTERNAL,
