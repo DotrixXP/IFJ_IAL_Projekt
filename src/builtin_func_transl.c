@@ -202,7 +202,7 @@ char* gen_sub_str(void) {
       "GT LF@cmp_result LF@start LF@end\n"
       "JUMPIFEQ subStr_fail LF@cmp_result bool@true\n"
       "DEFVAR LF@subStr_str_len\n"
-      "STRLEN LF@subStr_str_len GF@str\n"
+      "STRLEN LF@subStr_str_len LF@string\n"
       "GT LF@cmp_result LF@start LF@subStr_str_len\n"
       "JUMPIFEQ subStr_fail LF@cmp_result bool@true\n"
       "JUMPIFEQ subStr_fail LF@start LF@subStr_str_len\n"
@@ -210,11 +210,11 @@ char* gen_sub_str(void) {
       "JUMPIFEQ subStr_fail LF@cmp_result bool@true\n"
       "MOVE LF@result string@\n"
       "DEFVAR LF@i\n"
-      "MOVE LF@i GF@start\n"
+      "MOVE LF@i LF@start\n"
       "DEFVAR LF@char\n"
       "LABEL subStr_loop\n"
-      "JUMPIFEQ subStr_end LF@i GF@end\n"
-      "GETCHAR LF@char GF@str LF@i\n"
+      "JUMPIFEQ subStr_end LF@i LF@end\n"
+      "GETCHAR LF@char LF@string LF@i\n"
       "CONCAT LF@result LF@result LF@char\n"
       "ADD LF@i LF@i int@1\n"
       "JUMP subStr_loop\n"
@@ -233,10 +233,10 @@ char* gen_sub_str(void) {
 
 char* gen_ord_caller(char* value, char* index, char* return_var) {
   const char* format =
-      "PUSHS GF@idx\n"
-      "PUSHS GF@str\n"
+      "PUSHS %s\n"
+      "PUSHS %s\n"
       "CALL ord\n"
-      "POPS GF@result\n";
+      "POPS %s\n";
 
   size_t size = strlen(format) - 2 * 3 + strlen(value) + strlen(index) +
                 strlen(return_var) + 1;
