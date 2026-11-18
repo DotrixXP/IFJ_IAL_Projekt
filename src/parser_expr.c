@@ -13,7 +13,7 @@
 #include "parser_private.h"
 #include "types.h"
 
-typedef enum { GT, LT, EQ, ERR, END } Precedence;
+typedef enum { GT, LT, EQ, ERR } Precedence;
 
 #define PREC_TABLE_SIZE 15
 
@@ -50,6 +50,9 @@ typedef struct {
                 // STRING_BOUNDARY)
 } ExpressionToken;
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#endif
 /**
  * @brief for general syntax errors
  * @param tkn token used to get the location where the error stems from
@@ -57,7 +60,7 @@ typedef struct {
  */
 static void expression_error(Token tkn, const char* msg) {
   char buff[512];
-  snprintf(buff, sizeof(buff), "%lu:%lu: %s", tkn.line, tkn.horizontal_pos,
+  snprintf(buff, sizeof(buff), "%lu:%lu: %s", (unsigned long)tkn.line, (unsigned long)tkn.horizontal_pos,
            msg);
   error_exit(ERR_SYNTAX, buff);
 }
@@ -88,6 +91,9 @@ static const char* expr_token_type_to_str(ExpressionToken tkn) {
   }
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#endif
 /**
  * @brief for errors regarding the comparison of two expression tokens
  * @param msg_pt1 first part of the message, a prefix
@@ -98,10 +104,10 @@ static const char* expr_token_type_to_str(ExpressionToken tkn) {
 static void cmp_error(const char* msg_pt1, ExpressionToken tkn1,
                       const char* msg_pt2, ExpressionToken tkn2) {
   char buff[512];
-  snprintf(buff, sizeof(buff), ": %s %s(at: [%lu:%lu]) %s %s(at: [%lu:%lu])",
-           msg_pt1, expr_token_type_to_str(tkn1), tkn1.token.line,
-           tkn1.token.horizontal_pos, msg_pt2, expr_token_type_to_str(tkn2),
-           tkn2.token.line, tkn2.token.horizontal_pos);
+  snprintf(buff, sizeof(buff), "%lu:%lu: %s %s %s %s",
+           (unsigned long)tkn2.token.line,
+           (unsigned long)tkn2.token.horizontal_pos, msg_pt1,
+           expr_token_type_to_str(tkn1), msg_pt2, expr_token_type_to_str(tkn2));
   error_exit(ERR_SYNTAX, buff);
 }
 
@@ -136,14 +142,18 @@ static bool cmp_expression_tokens(ExpressionToken token1,
                                   ExpressionToken token2) {
   if (token1.type == token2.type) {
     if (token1.type == GENERIC_TOKEN) {
-      if (token1.token.type == token2.token.type)
+      if (token1.token.type == token2.token.type) {
         return true;
-      else
+      } else {
         return false;
-    } else
+      }
+
+    } else {
       return true;
-  } else
+    }
+  } else {
     return false;
+  }
 }
 /**
  * @brief function for finding precedence of input and stack top tokens
@@ -272,7 +282,7 @@ static void pushdown_stack_pop(PushdownStack* stack) {
 }
 
 /**
- * @brief free function for the OrderedExpressionStack
+ * @brief free function for the PushdownStack
  * @param stack the stack to free
  */
 static void pushdown_stack_free(PushdownStack* stack) {
@@ -284,9 +294,12 @@ static void pushdown_stack_free(PushdownStack* stack) {
  * with a NONTERMINAL
  * @param stack the stack to set the NONTERMINAL on
  * @param rule_idx index of the rule (from RULES) to set a NONTERMINAL by
+ * @param tkn Token struct containing only horizontal_pos and line so that the
+ * NONTERMINAL can be given a position for error handling
  */
-static void pushdown_stack_set_nonterminal(PushdownStack* stack,
-                                           size_t rule_idx) {
+static void pushdown_stack_set_nonterminal(
+    PushdownStack* stack, size_t rule_idx,
+    Token tkn_for_nonterminal_postition) {
   if (rule_idx >= RULE_CNT)
     error_exit(ERR_COMPILER_INTERNAL,
                "parser_expr.c->pushdown_stack_set_nonterminal(): rule idx out "
@@ -299,8 +312,10 @@ static void pushdown_stack_set_nonterminal(PushdownStack* stack,
   }
 
   // add new NONTERMINAL item to replace them
-
-  ExpressionToken tkn_nonterminal = {.type = NONTERMINAL};
+  ExpressionToken tkn_nonterminal = {
+      .type = NONTERMINAL,
+      .token = {.horizontal_pos = tkn_for_nonterminal_postition.horizontal_pos,
+                .line = tkn_for_nonterminal_postition.line}};
   pushdown_stack_push(tkn_nonterminal, stack);
 }
 
@@ -440,7 +455,7 @@ static int get_rule(PushdownStack* stack) {
  * @brief performs a reduce operation -> reduces a combination of
  * (non)terminals into a nonterminal based on preset rules. Based on those
  * rules, also adds an item (identifier,operator,..) into the expression stack
- * as an AstNode ->
+ * as an AstNode
  * @param pushdown_stack the PushdownStack on which to perform the reduce
  * operation
  * @param expr_stack the OrderedExpressionStack onto which the identifiers and
@@ -454,7 +469,7 @@ static void reduce(PushdownStack* pushdown_stack,
   int rule_idx = get_rule(pushdown_stack);
 
   PushdownItem* top_item = pushdown_stack->top;
-
+  Token tkn_for_nonterminal_postition;
   // add to ordered expression stack
   AstNode* node;
   switch (rule_idx) {
@@ -466,6 +481,9 @@ static void reduce(PushdownStack* pushdown_stack,
           "stack into a nonterminal.");
       break;
     case 0:  // 1.  E->i
+      tkn_for_nonterminal_postition =
+          (Token){.horizontal_pos = top_item->item.token.horizontal_pos,
+                  .line = top_item->item.token.line};
       switch (top_item->item.token.type) {
         case TOKEN_LIT_DOUBLE:
           node = ast_create_literal(ast, &top_item->item.token, TYPE_DOUBLE);
@@ -493,6 +511,11 @@ static void reduce(PushdownStack* pushdown_stack,
       // the expression inside the parentheses is already going to be on the
       // OrderedExpressionStack, so just need to reduce the parentheses into a
       // single nonterminal and free the tokens of the parentheses.
+
+      // give the new nonterminal the position of the LPAREN
+      tkn_for_nonterminal_postition = (Token){
+          .horizontal_pos = top_item->prev->prev->item.token.horizontal_pos,
+          .line = top_item->prev->prev->item.token.line};
       // RPAREN should be stack top
       token_free(&top_item->item.token);
       // LPAREN should be separated by one nonterminal
@@ -501,6 +524,9 @@ static void reduce(PushdownStack* pushdown_stack,
     case 6:;  // 7.  E->-tE
       // top token is E, so get the -t
       PushdownItem* unary_minus_item = top_item->prev;
+      tkn_for_nonterminal_postition =
+          (Token){.horizontal_pos = top_item->prev->item.token.horizontal_pos,
+                  .line = top_item->prev->item.token.line};
       // apply the unary minus to the item thats at the top of the
       // OrderedExpressionStack
       node = ast_create_unary_op(ast, &unary_minus_item->item.token,
@@ -518,6 +544,9 @@ static void reduce(PushdownStack* pushdown_stack,
     default:;  // every other rule (E[operator]E)
       // top token is E, so get the operator
       PushdownItem* operator_item = top_item->prev;
+      tkn_for_nonterminal_postition =
+          (Token){.horizontal_pos = operator_item->item.token.horizontal_pos,
+                  .line = operator_item->item.token.line};
       // get operands
       OrderedExpressionItem* right_item = expr_stack->top;
       OrderedExpressionItem* left_item = right_item->prev;
@@ -539,7 +568,8 @@ static void reduce(PushdownStack* pushdown_stack,
   }
 
   // replace with nonterminal
-  pushdown_stack_set_nonterminal(pushdown_stack, rule_idx);
+  pushdown_stack_set_nonterminal(pushdown_stack, rule_idx,
+                                 tkn_for_nonterminal_postition);
 }
 
 /**
@@ -577,7 +607,7 @@ AstNode* parse_expr(Parser* parser) {
       // funccall
       AstNode* node = parse_func_call(parser);
       // can be immediately pushed as a nonterminal.
-      ExpressionToken nonterminal = {.type = NONTERMINAL};
+      ExpressionToken nonterminal = {.type = NONTERMINAL,.token={.horizontal_pos = parser->current.horizontal_pos,.line = parser->current.line}};
       pushdown_stack_push(nonterminal, &pushdown_stack);
       orderedexpression_stack_push(node, &expression_stack);
       continue;
@@ -588,10 +618,11 @@ AstNode* parse_expr(Parser* parser) {
           pushdown_stack.top->item.type == IDENTIFIER) {
         is_unary = false;
       } else if (pushdown_stack.top->item.type == GENERIC_TOKEN) {
-        if (pushdown_stack.top->item.token.type == TOKEN_RPAREN)
+        if (pushdown_stack.top->item.token.type == TOKEN_RPAREN) {
           is_unary = false;
-        else
+        } else {
           is_unary = true;
+        }
       } else {
         is_unary = true;
       }
@@ -614,7 +645,7 @@ AstNode* parse_expr(Parser* parser) {
             ERR_COMPILER_INTERNAL,
             "parser_expr.c->parse_expr(): failed to create a node for UNIT "
             "literal.");
-      ExpressionToken nonterminal = {.type = NONTERMINAL};
+      ExpressionToken nonterminal = {.type = NONTERMINAL,.token={.horizontal_pos = parser->current.horizontal_pos,.line = parser->current.line}};
       pushdown_stack_push(nonterminal, &pushdown_stack);
       orderedexpression_stack_push(node, &expression_stack);
       // read twice (to skip the second parentheses)
@@ -636,7 +667,6 @@ AstNode* parse_expr(Parser* parser) {
           input_tkn.token = parser->current;
           break;
         case TOKEN_LPAREN:
-          parentheses_depth++;
           input_tkn.type = GENERIC_TOKEN;
           input_tkn.token = parser->current;
           break;
@@ -657,12 +687,9 @@ AstNode* parse_expr(Parser* parser) {
               }
             }
           } else {
-            parentheses_depth--;
             input_tkn.type = GENERIC_TOKEN;
             input_tkn.token = parser->current;
           }
-          break;
-          // count how many
           break;
         case TOKEN_LIT_DOUBLE:
         case TOKEN_LIT_INT:
@@ -706,11 +733,17 @@ AstNode* parse_expr(Parser* parser) {
 
     // do an operation based on the precedence
     if (prec == LT) {
+      if (input_tkn.type == GENERIC_TOKEN &&
+          input_tkn.token.type == TOKEN_LPAREN) {
+        parentheses_depth++;
+      }
       input_tkn.token = token_save(parser);
       shift(&pushdown_stack);
       pushdown_stack_push(input_tkn, &pushdown_stack);
       parser_next(parser);
     } else if (prec == EQ) {
+      parentheses_depth--;  // EQ is always a result of the comparison of two
+                            // parentheses, can decrement parentheses_depth
       input_tkn.token = token_save(parser);
       pushdown_stack_push(input_tkn, &pushdown_stack);
       parser_next(parser);
