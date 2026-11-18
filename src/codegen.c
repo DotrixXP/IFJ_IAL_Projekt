@@ -17,7 +17,6 @@
 #include "builtin_func_transl.h"
 #include "types.h"
 
-#define OPERAND_BUFFER_SIZE 512
 #define LABEL_BUFFER_SIZE 64
 #define LITERAL_BUFFER_SIZE 256
 
@@ -72,7 +71,6 @@ typedef struct {
 } ExprResult;
 
 typedef enum {
-  BUILTIN_NONE,
   BUILTIN_PRINT,
   BUILTIN_READ_LINE,
   BUILTIN_READ_INT,
@@ -107,10 +105,6 @@ static const struct {
 // ---------
 
 static bool emit_line(CGContext* context, const char* format, ...) {
-  if (context == NULL || context->output == NULL || context->failed) {
-    return false;
-  }
-
   va_list args;
   va_start(args, format);
 
@@ -125,10 +119,6 @@ static bool emit_line(CGContext* context, const char* format, ...) {
   return true;
 }
 
-/**
- * @brief Writes a malloc'd block of instructions (from builtin_func_transl)
- * and frees it. NULL means the generator failed to allocate.
- */
 static bool emit_owned(CGContext* context, char* code) {
   if (code == NULL) {
     context->failed = true;
@@ -145,10 +135,6 @@ static bool emit_owned(CGContext* context, char* code) {
 
 static bool make_label_name(CGContext* context, char* buffer,
                             const char* prefix, size_t buffer_size) {
-  if (context == NULL || buffer == NULL || buffer_size == 0) {
-    return false;
-  }
-
   int written =
       snprintf(buffer, buffer_size, "$%s%zu", prefix, context->next_label);
   if (written < 0 || (size_t)written >= buffer_size) {
@@ -182,11 +168,6 @@ static bool needs_escape(unsigned char character) {
 
 static bool internal_generate_literal(CGContext* context, const AstNode* node,
                                       ExprResult* result) {
-  if (context == NULL || node == NULL || result == NULL ||
-      node->type != AST_NODE_LITERAL) {
-    return false;
-  }
-
   int written;
   result->type = node->data_type;
 
@@ -217,10 +198,7 @@ static bool internal_generate_literal(CGContext* context, const AstNode* node,
   return true;
 }
 
-/**
- * @brief PUSHS of a string constant, written straight to the output, so the
- * string length is not limited by LITERAL_BUFFER_SIZE.
- */
+// pushes string directly to the output, no temp buffer is used
 static bool emit_push_string(CGContext* context, const char* value) {
   if (context->failed || value == NULL) {
     context->failed = true;
@@ -289,7 +267,7 @@ static bool scope_bind(CGContext* context, const char* name, bool is_param,
   return true;
 }
 
-/** Innermost visible binding wins, which implements shadowing */
+// Innermost visible binding wins, which implements shadowing
 static const CGBinding* scope_lookup(const CGContext* context,
                                      const char* name) {
   for (size_t i = context->binding_count; i > 0; i--) {
@@ -301,36 +279,21 @@ static const CGBinding* scope_lookup(const CGContext* context,
   return NULL;
 }
 
-/** Formats the IFJcode26 operand of a variable, e.g. "LF@x$3" or "LF@%0" */
-static bool var_operand(CGContext* context, const CGBinding* binding,
-                        char* buffer) {
-  int written =
-      binding->is_param
-          ? snprintf(buffer, OPERAND_BUFFER_SIZE, "LF@%%%zu", binding->id)
-          : snprintf(buffer, OPERAND_BUFFER_SIZE, "LF@%s$%zu", binding->name,
-                     binding->id);
-
-  if (written < 0 || written >= OPERAND_BUFFER_SIZE) {
-    context->failed = true;
-    return false;
-  }
-
-  return true;
-}
-
-static bool lookup_operand(CGContext* context, const char* name, char* buffer,
-                           const CGBinding** out_binding) {
+// Like scope_lookup, but an unknown name is a generator failure
+static const CGBinding* lookup_binding(CGContext* context, const char* name) {
   const CGBinding* binding = scope_lookup(context, name);
   if (binding == NULL) {
     context->failed = true;  // semantic analysis should have caught this
-    return false;
   }
+  return binding;
+}
 
-  if (out_binding != NULL) {
-    *out_binding = binding;
-  }
-
-  return var_operand(context, binding, buffer);
+static bool emit_var(CGContext* context, const char* opcode,
+                     const CGBinding* binding) {
+  return binding->is_param
+             ? emit_line(context, "%s LF@%%%zu", opcode, binding->id)
+             : emit_line(context, "%s LF@%s$%zu", opcode, binding->name,
+                         binding->id);
 }
 
 // ---------
@@ -348,9 +311,6 @@ static size_t find_builtin(const char* name) {
 
 static const AstNode* find_function(const CGContext* context,
                                     const char* name) {
-  if (context->program == NULL) {
-    return NULL;
-  }
   for (const AstListItem* item = context->program->data.Program.body.first;
        item != NULL; item = item->next) {
     if (item->node->type == AST_NODE_FUNC_DEF &&
@@ -366,11 +326,6 @@ static bool is_relational(TokenType op) {
          op == TOKEN_GTE || op == TOKEN_EQ || op == TOKEN_NEQ;
 }
 
-/**
- * @brief Static type of an expression. Uses the type from semantic analysis
- * when present, otherwise derives it (the synthetic test AST and a partially
- * finished semantic pass leave many nodes TYPE_UNKNOWN).
- */
 static DataType expr_type(const CGContext* context, const AstNode* node) {
   if (node == NULL) {
     return TYPE_UNIT;
@@ -404,7 +359,7 @@ static DataType expr_type(const CGContext* context, const AstNode* node) {
       if (builtin != SIZE_MAX) {
         return BUILTINS[builtin].return_type;
       }
-      
+
       const AstNode* func = find_function(context, node->data.Call.func_name);
       return func != NULL ? func->data.FuncDef.return_type : TYPE_UNKNOWN;
     }
@@ -413,12 +368,12 @@ static DataType expr_type(const CGContext* context, const AstNode* node) {
   }
 }
 
-/** The only implicit conversion in IFJ26: Int -> Double, on top of stack */
+// conversion int -> double
 static bool convert_top(CGContext* context, DataType from, DataType to) {
   if (from == TYPE_INT && to == TYPE_DOUBLE) {
     return emit_line(context, "INT2FLOATS");
   }
-  
+
   return true;
 }
 
@@ -429,13 +384,9 @@ static bool convert_top(CGContext* context, DataType from, DataType to) {
 static bool gen_expr(CGContext* context, const AstNode* node);
 
 static bool gen_identifier(CGContext* context, const AstNode* node) {
-  char operand[OPERAND_BUFFER_SIZE];
-
-  if (!lookup_operand(context, node->data.Identifier.name, operand, NULL)) {
-    return false;
-  }
-
-  return emit_line(context, "PUSHS %s", operand);
+  const CGBinding* binding =
+      lookup_binding(context, node->data.Identifier.name);
+  return binding != NULL && emit_var(context, "PUSHS", binding);
 }
 
 static bool gen_unary(CGContext* context, const AstNode* node) {
@@ -451,7 +402,7 @@ static bool gen_unary(CGContext* context, const AstNode* node) {
     context->failed = true;
     return false;
   }
-  
+
   // multiply by -1
   bool is_double = expr_type(context, operand) == TYPE_DOUBLE;
   return emit_line(context, "PUSHS %s",
@@ -596,12 +547,8 @@ static bool gen_builtin_call(CGContext* context, const AstNode* node,
              emit_owned(context, gen_ord_caller(TMP1, TMP2, TMP1)) &&
              emit_line(context, "PUSHS " TMP1);
 
-    case BUILTIN_CHR:
+    default:  // BUILTIN_CHR, the only kind left
       return emit_line(context, "INT2CHARS");
-
-    default:
-      context->failed = true;
-      return false;
   }
 }
 
@@ -693,7 +640,7 @@ static bool is_expression(const AstNode* node) {
 
 static bool gen_statement(CGContext* context, const AstNode* node);
 
-/** Generates a block (or a one-line body) in its own scope */
+// Generates a block (or a one-line body) in its own scope
 static bool gen_block(CGContext* context, const AstNode* node) {
   size_t scope_mark = context->binding_count;
   bool ok = true;
@@ -729,29 +676,25 @@ static bool gen_var_decl(CGContext* context, const AstNode* node) {
     return false;
   }
 
-  char operand[OPERAND_BUFFER_SIZE];
-  return var_operand(context, &context->bindings[context->binding_count - 1],
-                     operand) &&
-         emit_line(context, "POPS %s", operand);
+  return emit_var(context, "POPS",
+                  &context->bindings[context->binding_count - 1]);
 }
 
 static bool gen_assignment(CGContext* context, const AstNode* node) {
-  char operand[OPERAND_BUFFER_SIZE];
-  const CGBinding* binding;
-
-  if (!lookup_operand(context, node->data.Assignment.dest_name, operand,
-                      &binding)) {
+  const CGBinding* found =
+      lookup_binding(context, node->data.Assignment.dest_name);
+  if (found == NULL) {
     return false;
   }
 
-  DataType target_type = binding->type;  // gen_expr may realloc
+  CGBinding target = *found;  // copy, the bindings array may be reallocated
   const AstNode* value = node->data.Assignment.right_expr;
   return gen_expr(context, value) &&
-         convert_top(context, expr_type(context, value), target_type) &&
-         emit_line(context, "POPS %s", operand);
+         convert_top(context, expr_type(context, value), target.type) &&
+         emit_var(context, "POPS", &target);
 }
 
-/** Pushes the condition and jumps to label when it is false */
+// Pushes the condition and jumps to label when it is false
 static bool gen_jump_if_false(CGContext* context, const AstNode* condition,
                               const char* label) {
   return gen_expr(context, condition) &&
@@ -797,10 +740,6 @@ static bool gen_while(CGContext* context, const AstNode* node) {
          emit_jump(context, start_label) && emit_label(context, end_label);
 }
 
-/**
- * @brief Leaves the function with the value of expr (NULL means ()).
- * Unit functions evaluate the value but return () (spec 2.3, rule 4).
- */
 static bool gen_return_value(CGContext* context, const AstNode* expr) {
   DataType return_type = context->current_func->data.FuncDef.return_type;
 
@@ -840,7 +779,8 @@ static bool gen_statement(CGContext* context, const AstNode* node) {
       return gen_block(context, node);
     default:
       if (is_expression(node)) {
-        // Expression statement: evaluate, throw the result away.
+        // throw away the result of an expression statement, but still evaluate
+        // it
         return gen_expr(context, node) && emit_line(context, "POPS " DISCARD);
       }
       context->failed = true;
@@ -853,10 +793,10 @@ static bool gen_statement(CGContext* context, const AstNode* node) {
 // ---------
 
 /**
- * @brief Pre-pass: DEFVAR for every local of a function, at its start.
- * A DEFVAR inside a loop would run repeatedly -> interpreter error 52.
+ * @brief DEFVAR for every local of a function, at its start
+ * A DEFVAR inside a loop would run repeatedly -> interpreter error
  * Walks VarDecls in exactly the order gen_statement visits them, so the k-th
- * declaration here gets the same id as in gen_var_decl.
+ * declaration here gets the same id as in gen_var_decl
  */
 static bool declare_locals(CGContext* context, const AstNode* node,
                            size_t* counter) {
@@ -939,7 +879,7 @@ static bool gen_function(CGContext* context, const AstNode* func) {
     return false;
   }
 
-  // Epilogue: reached when the body ends without return -> ()
+  // Epilogue, reached when the body ends without return -> ()
   return gen_return_value(context, NULL);
 }
 
@@ -1013,7 +953,7 @@ bool cgen_generate(const Ast* ast, FILE* output) {
     if (ast->root->type != AST_NODE_PROGRAM) {
       return false;
     }
-    
+
     context.program = ast->root;
     gen_program(&context, ast->root);
   }
