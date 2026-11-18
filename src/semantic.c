@@ -100,6 +100,22 @@ static bool register_builtin_functions(SymTable* symtable) {
   return true;
 }
 
+static FunctionSymbol* get_check_function_from_symtable(SymTable* symtable,
+                                               const char* name) {
+  char* key = make_func_codegen_name(name);
+  if (!key) {
+    error_exit(ERR_COMPILER_INTERNAL, "Failed to create function lookup key");
+  }
+
+  HashTableSlot* slot = ht_search(symtable->global_table, key);
+  free(key);
+
+  if (!slot || !slot->value) {
+    error_exit(ERR_SEMANTIC_UNDEF, "Function is not declared");
+  }
+  return slot->value;
+}
+
 static bool register_functions(Ast* ast_tree, SymTable* symtable) {
   if (!ast_tree->root) {
     return true;
@@ -254,7 +270,7 @@ static bool analyze_subtree(const Ast* ast, SymTable* st, const AstList* list,
   return true;
 }
 
-bool are_types_compatible(DataType first, DataType second) {
+static bool are_types_compatible(DataType first, DataType second) {
   if (first == TYPE_UNKNOWN || second == TYPE_UNKNOWN) {
     return false;
   }
@@ -477,14 +493,15 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
         case TOKEN_EQ:
         case TOKEN_NEQ:
           if (is_numeric_operation ||
-              (left_type == right_type && left_type != TYPE_UNKNOWN)) {
+              (left_type == right_type && left_type != TYPE_UNKNOWN &&
+               left_type != TYPE_BOOL)) {
             node->data_type = TYPE_BOOL;
           } else {
             error_handler((Error){
                 .code = ERR_SEMANTIC_TYPES,
                 .msg = {.is_dynamic = false,
                         .text.constant =
-                            "Invalid comparison between different types"}});
+                            "Invalid comparison operand types"}});
           }
           break;
         default:
@@ -566,7 +583,6 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
                     .text.constant = "While condition must be of type bool"}});
       }
       return analyze_tree(ast, symtable, node->data.WhileStmt.body, func_ctx);
-
     case AST_NODE_FUNC_DEF:
       // We enter a new scope for function body
       if (!symtable_enter_new_scope(symtable)) {
@@ -693,48 +709,44 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
       }
 
       FunctionSymbol* funcSymbol =
-          symtable_lookup_function(symtable, node->data.Call.func_name);
+          get_check_function_from_symtable(symtable, node->data.Call.func_name);
 
-      if (!funcSymbol) {
-        error_handler(
-            (Error){.code = ERR_SEMANTIC_UNDEF,
-                    .msg = {.is_dynamic = false,
-                            .text.constant = "Function is not declared"}});
-      }
-
-      if(funcSymbol->recursive_state == FUNCTION_VISITING) {
-        for(const FunctionContext* ctx = func_ctx; ctx; ctx = ctx->caller) {
-          if(!ctx->function->has_explicit_return_type) {
-            error_handler((Error){
-                .code = ERR_SEMANTIC_TYPES,
-                .msg = {.is_dynamic = false,
-                        .text.constant = "Recursive function call to a function without explicit return type"}});
+      if (funcSymbol->recursive_state == FUNCTION_VISITING) {
+        for (const FunctionContext* ctx = func_ctx; ctx; ctx = ctx->caller) {
+          if (!ctx->function->has_explicit_return_type) {
+            error_handler(
+                (Error){.code = ERR_SEMANTIC_TYPES,
+                        .msg = {.is_dynamic = false,
+                                .text.constant =
+                                    "Recursive function call to a function "
+                                    "without explicit return type"}});
           }
-          if(ctx->function == funcSymbol) {
+          if (ctx->function == funcSymbol) {
             break;
           }
         }
       }
       // Only for user functions that were not analyzed yet
-      else if(funcSymbol->recursive_state == FUNCTION_UNVISITED && funcSymbol->ast_node) {
+      else if (funcSymbol->recursive_state == FUNCTION_UNVISITED &&
+               funcSymbol->ast_node) {
         Stack* current_scope = symtable->scopes;
-        
+
         // We create a new stack for the function call
         symtable->scopes = stack_init();
-        if(symtable->scopes == NULL) {
+        if (symtable->scopes == NULL) {
           error_handler((Error){
               .code = ERR_COMPILER_INTERNAL,
               .msg = {.is_dynamic = false,
-                      .text.constant = "Failed to create new scope for function call"}});
+                      .text.constant =
+                          "Failed to create new scope for function call"}});
         }
-        
+
         result = analyze_tree(ast, symtable, funcSymbol->ast_node, func_ctx);
         stack_destroy(symtable->scopes);
         symtable->scopes = current_scope;
-        if(!result) {
+        if (!result) {
           return false;
         }
-
       }
 
       if (node->data.Call.args.count != funcSymbol->params_count) {
@@ -901,6 +913,124 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
   return true;
 }
 
+static bool is_in_recursive_cycle(SymTable* symtable, AstNode* node,
+                                  const FunctionSymbol* target);
+
+static bool list_is_in_recursive_cycle(SymTable* symtable, const AstList* list,
+                                       const FunctionSymbol* target) {
+  for (AstListItem* item = list->first; item; item = item->next) {
+    if (is_in_recursive_cycle(symtable, item->node, target)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool is_in_recursive_cycle(SymTable* symtable, AstNode* node,
+                                  const FunctionSymbol* target_func) {
+  if (!target_func) {
+    return false;
+  }
+
+  if (!node) {
+    return false;
+  }
+
+  switch (node->type) {
+    case AST_NODE_CALL: {
+      if (list_is_in_recursive_cycle(symtable, &node->data.Call.args,
+                                     target_func)) {
+        return true;
+      }
+
+      FunctionSymbol* called =
+          get_check_function_from_symtable(symtable, node->data.Call.func_name);
+
+      if (called == target_func) {
+        return true;
+      }
+
+      if (!called->ast_node || called->recursion_search_start == target_func) {
+        return false;
+      }
+
+      called->recursion_search_start = target_func;
+      return is_in_recursive_cycle(
+          symtable, called->ast_node->data.FuncDef.body, target_func);
+    }
+    case AST_NODE_BLOCK:
+      return list_is_in_recursive_cycle(symtable, &node->data.Block.branch_list,
+                                        target_func);
+    case AST_NODE_VAR_DECL:
+      return is_in_recursive_cycle(symtable, node->data.VarDecl.assign_branch,
+                                   target_func);
+    case AST_NODE_ASSIGNMENT:
+      return is_in_recursive_cycle(symtable, node->data.Assignment.right_expr,
+                                   target_func);
+    case AST_NODE_UNARY_OP:
+      return is_in_recursive_cycle(symtable, node->data.UnaryOp.op_node,
+                                   target_func);
+    case AST_NODE_BINARY_OP:
+      return is_in_recursive_cycle(symtable, node->data.BinaryOp.left_branch,
+                                   target_func) ||
+             is_in_recursive_cycle(symtable, node->data.BinaryOp.right_branch,
+                                   target_func);
+    case AST_NODE_IF:
+      return is_in_recursive_cycle(symtable, node->data.IfStmt.condition,
+                                   target_func) ||
+             is_in_recursive_cycle(symtable, node->data.IfStmt.if_branch,
+                                   target_func) ||
+             is_in_recursive_cycle(symtable, node->data.IfStmt.else_branch,
+                                   target_func);
+    case AST_NODE_WHILE:
+      return is_in_recursive_cycle(symtable, node->data.WhileStmt.condition,
+                                   target_func) ||
+             is_in_recursive_cycle(symtable, node->data.WhileStmt.body,
+                                   target_func);
+    case AST_NODE_RETURN:
+      return is_in_recursive_cycle(symtable, node->data.ReturnStmt.expr,
+                                   target_func);
+    default:
+      return false;
+  }
+}
+
+static void check_recursive_return_types(Ast* ast, SymTable* symtable) {
+  if (!ast->root || ast->root->type != AST_NODE_PROGRAM) {
+    return;
+  }
+
+  // FOr all functions in program
+  const AstList* functions = &ast->root->data.Program.body;
+
+  for (AstListItem* item = functions->first; item; item = item->next) {
+    if (item->node->type != AST_NODE_FUNC_DEF) {
+      continue;
+    }
+
+    // Get function from symtable
+    FunctionSymbol* target =
+        symtable_lookup_function(symtable, item->node->data.FuncDef.name);
+
+    if (!target) {
+      error_exit(ERR_COMPILER_INTERNAL,
+                 "Function symbol not found in symbol table");
+    }
+
+    if (target->has_explicit_return_type) {
+      continue;
+    }
+
+    target->recursion_search_start = target;
+
+    if (is_in_recursive_cycle(symtable, target->ast_node->data.FuncDef.body,
+                              target)) {
+      error_exit(ERR_SEMANTIC_TYPES,
+                 "Recursive function requires explicit return type");
+    }
+  }
+}
+
 void semantic_analyze(Ast* ast_tree, SymTable* symtable) {
   if (!register_builtin_functions(symtable)) {
     error_handler((Error){
@@ -909,13 +1039,14 @@ void semantic_analyze(Ast* ast_tree, SymTable* symtable) {
                 .text.constant = "Failed to register builtin functions"}});
   }
 
-  // TODO: Semantic errors
   if (!register_functions(ast_tree, symtable)) {
     error_handler(
         (Error){.code = ERR_COMPILER_INTERNAL,
                 .msg = {.is_dynamic = false,
                         .text.constant = "Failed to register functions"}});
   }
+
+  check_recursive_return_types(ast_tree, symtable);
 
   FunctionContext func_ctx = {0};
   if (!analyze_tree(ast_tree, symtable, ast_tree->root, &func_ctx)) {

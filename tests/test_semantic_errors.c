@@ -549,6 +549,60 @@ UTEST(semantic_errors, valid_annotated_mutual_recursion) {
               "Mutual recursion with both return types explicit");
 }
 
+static void spec_check_recursion_declaration_orders(int* utest_result,
+                                                   DataType third_return_type,
+                                                   bool closes_cycle,
+                                                   int expected) {
+  const size_t orders[][3] = {
+      {0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+      {1, 2, 0}, {2, 0, 1}, {2, 1, 0},
+  };
+  char* names[] = {"spec_a", "spec_b", "spec_c"};
+  char* callees[] = {"spec_b", "spec_a", "spec_b"};
+
+  for (size_t order = 0; order < sizeof(orders) / sizeof(orders[0]); order++) {
+    SpecCase c;
+    spec_init(&c);
+
+    for (size_t position = 0; position < 3; position++) {
+      size_t function_index = orders[order][position];
+      DataType return_type =
+          function_index == 2 ? third_return_type : TYPE_UNIT;
+      AstNode* function =
+          spec_function(&c, names[function_index], return_type,
+                        spec_call(&c, callees[function_index]));
+      if (function_index == 0 && closes_cycle) {
+        spec_add_statement(&c, function, spec_call(&c, "spec_c"));
+      }
+    }
+
+    char label[128];
+    snprintf(label, sizeof(label), "Recursion with declarations %s, %s, %s",
+             names[orders[order][0]], names[orders[order][1]],
+             names[orders[order][2]]);
+    spec_expect(utest_result, &c, expected, label,
+                expected == 0 ? "spec_c" : NULL, TYPE_UNIT);
+    symtable_free(c.symbols);
+    ast_destroy(&c.ast);
+  }
+}
+
+UTEST(semantic_errors,
+      code6_indirect_recursion_through_visited_function_in_any_declaration_order) {
+  spec_check_recursion_declaration_orders(utest_result, TYPE_UNKNOWN, true,
+                                         ERR_SEMANTIC_TYPES);
+}
+
+UTEST(semantic_errors,
+      valid_annotated_three_function_recursion_in_any_declaration_order) {
+  spec_check_recursion_declaration_orders(utest_result, TYPE_UNIT, true, 0);
+}
+
+UTEST(semantic_errors,
+      valid_inferred_caller_outside_recursion_in_any_declaration_order) {
+  spec_check_recursion_declaration_orders(utest_result, TYPE_UNKNOWN, false, 0);
+}
+
 UTEST(semantic_errors,
       code6_terminal_if_is_not_an_int_expression_without_control) {
   SpecCase c;

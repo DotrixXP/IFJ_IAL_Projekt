@@ -34,6 +34,7 @@ typedef struct {
 typedef enum {
   FAIL_NONE,
   FAIL_MALLOC,
+  FAIL_MALLOC_SIZE,
   FAIL_ARENA,
   FAIL_FORMAT,
   FAIL_STACK
@@ -172,7 +173,8 @@ static void sem_ok(int* utest_result, SemanticCase* c) {
 }
 
 static void sem_error(int* utest_result, SemanticCase* c, ErrorCode expected,
-                      const char* message, FailureKind failure, size_t after) {
+                      const char* message, FailureKind failure,
+                      size_t failure_value) {
   FILE* diagnostic = tmpfile();
   ASSERT_NE(NULL, diagnostic);
   ASSERT_EQ(0, fflush(NULL));
@@ -183,16 +185,19 @@ static void sem_error(int* utest_result, SemanticCase* c, ErrorCode expected,
     if (dup2(fileno(diagnostic), STDERR_FILENO) == -1) test_child_exit(253);
     switch (failure) {
       case FAIL_MALLOC:
-        test_fail_malloc_after(after);
+        test_fail_malloc_after(failure_value);
+        break;
+      case FAIL_MALLOC_SIZE:
+        test_fail_malloc_of_size(failure_value);
         break;
       case FAIL_ARENA:
-        test_fail_arena_after(after);
+        test_fail_arena_after(failure_value);
         break;
       case FAIL_FORMAT:
-        test_fail_snprintf_after(after);
+        test_fail_snprintf_after(failure_value);
         break;
       case FAIL_STACK:
-        test_fail_stack_peek_after(after);
+        test_fail_stack_peek_after(failure_value);
         break;
       default:
         break;
@@ -214,8 +219,9 @@ static void sem_error(int* utest_result, SemanticCase* c, ErrorCode expected,
   ASSERT_TRUE(WIFEXITED(status));
   if (WEXITSTATUS(status) != expected) {
     fprintf(stderr,
-            "Semantic case: expected exit %d, got %d; fault %d after %zu: %s\n",
-            (int)expected, WEXITSTATUS(status), (int)failure, after, output);
+            "Semantic case: expected exit %d, got %d; fault %d (%zu): %s\n",
+            (int)expected, WEXITSTATUS(status), (int)failure, failure_value,
+            output);
   }
   EXPECT_EQ((int)expected, WEXITSTATUS(status));
   if (message) EXPECT_NE(NULL, strstr(output, message));
@@ -425,6 +431,29 @@ UTEST(semantic_analysis, nested_expressions_are_analyzed_before_their_parent) {
   sem_destroy(&c);
 }
 
+UTEST(semantic_analysis, equality_rejects_relational_results_in_conditions) {
+  const TokenType operators[] = {TOKEN_EQ, TOKEN_NEQ};
+  for (size_t i = 0; i < sizeof(operators) / sizeof(operators[0]); i++) {
+    SemanticCase c;
+    sem_init(&c, TYPE_UNIT);
+    AstNode* left = sem_binary(&c, TOKEN_LT, sem_literal(&c, TYPE_INT),
+                               sem_literal(&c, TYPE_INT));
+    AstNode* right = sem_binary(&c, TOKEN_GT, sem_literal(&c, TYPE_INT),
+                                sem_literal(&c, TYPE_INT));
+    AstNode* statement = sem_node(&c, AST_NODE_IF);
+    statement->data.IfStmt.condition =
+        sem_binary(&c, operators[i], left, right);
+    statement->data.IfStmt.if_branch =
+        sem_block(&c, sem_literal(&c, TYPE_UNIT));
+    statement->data.IfStmt.else_branch =
+        sem_block(&c, sem_literal(&c, TYPE_UNIT));
+    sem_statement(&c, statement);
+    sem_reject(utest_result, &c, ERR_SEMANTIC_TYPES,
+               "Invalid comparison operand types");
+    sem_destroy(&c);
+  }
+}
+
 UTEST(semantic_analysis,
       assignments_validate_types_without_changing_variable_type) {
   DataType types[] = {TYPE_INT, TYPE_DOUBLE, TYPE_STRING, TYPE_UNIT};
@@ -609,6 +638,21 @@ UTEST(semantic_analysis, builtin_calls_accept_any_and_typed_arguments) {
   sem_ok(utest_result, &c);
   for (size_t i = 0; i < 5; i++) EXPECT_EQ(outputs[i], calls[i]->data_type);
   sem_destroy(&c);
+}
+
+UTEST(semantic_analysis, call_lookup_key_allocation_failure_is_internal_error) {
+  /* An unannotated caller resolves the callee during the recursion check.
+   * An annotated caller first resolves it during ordinary analysis. */
+  const DataType return_types[] = {TYPE_UNKNOWN, TYPE_UNIT};
+  for (size_t i = 0; i < sizeof(return_types) / sizeof(return_types[0]); i++) {
+    SemanticCase c;
+    sem_init(&c, return_types[i]);
+    sem_statement(&c, sem_call(&c, "readInt", NULL));
+    sem_error(utest_result, &c, ERR_COMPILER_INTERNAL,
+              "Failed to create function lookup key", FAIL_MALLOC_SIZE,
+              sizeof("func$readInt"));
+    sem_destroy(&c);
+  }
 }
 
 UTEST(semantic_analysis,
@@ -981,7 +1025,10 @@ UTEST(semantic_analysis, unannotated_function_rejects_unknown_result) {
 
 UTEST(semantic_analysis,
       forward_call_handles_scope_allocation_and_subtree_failures) {
-  {
+  const size_t malloc_failures[] = {9, 10};
+  for (size_t failure_index = 0;
+       failure_index < sizeof(malloc_failures) / sizeof(malloc_failures[0]);
+       failure_index++) {
     SemanticCase c;
     sem_init(&c, TYPE_UNIT);
     sem_statement(&c, sem_call(&c, "case_target", NULL));
@@ -989,7 +1036,8 @@ UTEST(semantic_analysis,
     sem_append(&c, &target->data.FuncDef.body->data.Block.branch_list,
                sem_literal(&c, TYPE_INT));
     sem_error(utest_result, &c, ERR_COMPILER_INTERNAL,
-              "Failed to create new scope for function call", FAIL_MALLOC, 7);
+              "Failed to create new scope for function call", FAIL_MALLOC,
+              malloc_failures[failure_index]);
     sem_destroy(&c);
   }
   {
