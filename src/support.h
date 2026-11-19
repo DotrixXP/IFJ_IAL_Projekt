@@ -12,7 +12,7 @@
 #include "ast.h"
 
 /**
- * @brief Builds the AST of factorial.scala (in the repository root) exactly
+ * @brief Builds the AST of tests/examples/basic/factorial.scala exactly
  * as the parser is expected to produce it, and stores it in ast->root.
  *
  * @note Use support_create_factorial_ast to get a complete ast including its
