@@ -38,7 +38,7 @@
 
 /* ================================================== official examples */
 
-/* docs/IFJ26_examples/basic/factorial.scala */
+/* tests/examples/basic/factorial.scala */
 static const char FACTORIAL[] =
     "// Zakladni zadani: vstup, val/var, podminky, cyklus, funkce, rekurze.\n"
     "import ifj26.*\n"
@@ -102,7 +102,7 @@ UTEST(parser_scanner_examples, factorial) {
             "(call print \"\n\"))))))))");
 }
 
-/* docs/IFJ26_examples/basic/strings.scala */
+/* tests/examples/basic/strings.scala */
 static const char STRINGS[] =
     "// Zakladni zadani: retezce, vestavene funkce, return, implicitni "
     "konverze Int->Double\n"
@@ -202,7 +202,7 @@ UTEST(parser_scanner_examples, strings) {
             "(call showLine halfText))))");
 }
 
-/* docs/IFJ26_examples/extensions/funexp.scala (calls inside expressions) */
+/* tests/examples/extensions/funexp.scala (calls inside expressions) */
 static const char FUNEXP[] =
     "// Rozsireni FUNEXP\n"
     "import ifj26.*\n"

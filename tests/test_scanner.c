@@ -1159,7 +1159,7 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
       ID("print"), K(LPAREN), S("\n"), K(RPAREN), K(EOL),
       K(DEDENT), K(DEDENT), K(DEDENT), K(EOF)};
 
-  FILE* input = fopen("factorial.scala", "r");
+  FILE* input = fopen("tests/examples/basic/factorial.scala", "r");
   ASSERT_NE(NULL, input);
   run_scanner_with_failure(utest_result, input, expected, COUNT(expected),
                            0, NULL, 0, NULL);

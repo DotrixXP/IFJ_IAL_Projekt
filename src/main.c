@@ -1,3 +1,8 @@
+// main.c
+// IFJ_IAL_compiler, 19.11. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// main file for IFJ_IAL_compiler
 #include <stdbool.h>
 
 #include "ast.h"
@@ -8,6 +13,14 @@
 #include "semantic.h"
 #include "symtable.h"
 
+/**
+ * @brief Takes IFJ26 code from stdin, compiles it to IFJcode26 and puts it to
+ * stdout.
+ *
+ * @note Errors are put to stderr.
+ *
+ * @return Always 0. Exits if error.
+ */
 int main(void) {
   Ast ast = {0};
   parse_program(&ast);

@@ -315,7 +315,7 @@ UTEST(parser_expr_calls, nested_calls) {
   // Example "Precedence analysis with function calls".
   EXPR_OK("print ( f ( 2 ) + 1 ) EOL",
           "(call print (+ (call f 2) 1)) @ end of line");
-  // docs/IFJ26_examples/extensions/funexp.scala
+  // tests/examples/extensions/funexp.scala
   EXPR_OK("traced ( 2 ) + 3 * traced ( traced ( 4 ) + 1 ) EOL",
           "(+ (call traced 2) (* 3 (call traced (+ (call traced 4) 1)))) @ end "
           "of line");

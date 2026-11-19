@@ -270,7 +270,7 @@ static const AstNode* list_at(const AstList* list, size_t index) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Expected trees (see factorial.scala in the repository root)              */
+/* Expected trees (see tests/examples/basic/factorial.scala)                */
 /* ------------------------------------------------------------------------ */
 
 static const char expected_iterative[] =

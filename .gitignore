@@ -11,3 +11,4 @@ obj/
 bin/
 /compile_commands.json
 .cache/
+ic26int-linux-x86_64

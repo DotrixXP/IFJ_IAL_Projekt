@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# test_compiler_integration.py
+# IFJ_IAL_compiler, 19.11. 2026
+# Authors: Dominik Pazdera (xpazded00)
+# Standard: Python 3
+# End-to-end tests: compile IFJ26 sources and run the output in ic26int.
 """Run the compiler and official IFJcode26 interpreter end to end."""
 
 import argparse
@@ -68,7 +73,7 @@ def main() -> int:
     parser.add_argument(
         "--interpreter", type=Path, default=ROOT / "ic26int-linux-x86_64"
     )
-    parser.add_argument("--examples", type=Path, default=ROOT / "IFJ26_examples")
+    parser.add_argument("--examples", type=Path, default=ROOT / "tests/examples")
     args = parser.parse_args()
     compiler = args.compiler.resolve()
     interpreter = args.interpreter.resolve()
