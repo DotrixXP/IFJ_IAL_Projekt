@@ -145,16 +145,11 @@ static void process_line_indentation(void) {
 
   if (parenthesis_depth > 0) {
     if (line_starts_with_closing_bracket) {
-      StackItem bracket_base;
-      if (!stack_peek(bracket_indent_stack, &bracket_base)) {
-        error_exit(ERR_COMPILER_INTERNAL,
-                   "Failed to inspect bracket indentation stack");
-      }
-      if (current_indent_level != bracket_base.type.int_value) {
-        error_exit(ERR_LEX, "Invalid indentation level inside brackets");
+      if (current_indent_level < logical_line_indent) {
+        error_exit(ERR_SYNTAX, "Invalid indentation level inside brackets");
       }
     } else if (current_indent_level <= logical_line_indent) {
-      error_exit(ERR_LEX, "Invalid indentation level inside brackets");
+      error_exit(ERR_SYNTAX, "Invalid indentation level inside brackets");
     }
 
     return;
