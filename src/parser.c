@@ -323,13 +323,12 @@ static void parse_eol_opt(Parser* parser) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
-    case TOKEN_MINUS:
       return;
     default:
       syntax_error(parser,
-                   "'import' or 'def or identifier or '(' or dedent or 'var' "
+                   "'import' or 'def' or identifier or '(' or dedent or 'var' "
                    "or 'val' or 'return' or 'if' or 'while' or Int literal or "
-                   "Double literal or String literal or '-' or end of line");
+                   "Double literal or String literal or end of line");
   }
 }
 
@@ -508,8 +507,7 @@ static void parse_statement(Parser* parser, AstList* list) {
     case TOKEN_KW_RETURN:
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
-    case TOKEN_LIT_STRING:
-    case TOKEN_MINUS: {
+    case TOKEN_LIT_STRING: {
       AstNode* stmt = parse_simple_stmt(parser);
       parse_line_end(parser);
       if (!ast_list_append(parser->ast, list, stmt)) {
@@ -532,10 +530,10 @@ static void parse_statement(Parser* parser, AstList* list) {
       return;
     }
     default:
-      syntax_error(parser,
-                   "identifier or '(' or 'var' or 'val' or 'return' or 'if' or "
-                   "'while' or Int literal or Double literal or String literal "
-                   "or '-'");
+      syntax_error(
+          parser,
+          "identifier or '(' or 'var' or 'val' or 'return' or 'if' or "
+          "'while' or Int literal or Double literal or String literal");
   }
 }
 
@@ -551,7 +549,6 @@ static void parse_statement_list(Parser* parser, AstList* list) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
-    case TOKEN_MINUS:
       parse_statement(parser, list);
       parse_statement_list(parser, list);
     case TOKEN_DEDENT:
@@ -560,7 +557,7 @@ static void parse_statement_list(Parser* parser, AstList* list) {
       syntax_error(parser,
                    "identifier or '(' or dedent or 'var' or 'val' or 'return' "
                    "or 'if' or 'while' or Int literal or Double literal or "
-                   "String literal or '-'");
+                   "String literal");
   }
 }
 
@@ -578,14 +575,13 @@ static AstNode* parse_simple_stmt(Parser* parser) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
-    case TOKEN_MINUS:
       return parse_expr(parser);
     case TOKEN_KW_RETURN:
       return parse_return(parser);
     default:
       syntax_error(parser,
                    "identifier or '(' or 'var' or 'val' or 'return' or Int "
-                   "literal or Double literal or String literal or '-'");
+                   "literal or Double literal or String literal");
   }
 }
 

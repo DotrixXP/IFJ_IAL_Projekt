@@ -71,14 +71,14 @@
 #define CALL_SYNTAX_ERROR(tokens, message) \
   EXPECT_CHILD_ERROR(run_tokens(PARSE_CALL, tokens, NULL, 0), ERR_SYNTAX, message)
 
-/* Start of the error message for an unexpected statement token. */
-#define STATEMENT_EXPECTED                                                 \
+/* Start of the error message for an unexpected statement token. '-' is not
+ * listed: a logical line cannot start with an operator (First(stmt-expr)). */
+#define STATEMENT_EXPECTED                                               \
   "Expected identifier or '(' or 'var' or 'val' or 'return' or 'if' or " \
-  "'while' or Int literal or Double literal or String literal or '-', got "
+  "'while' or Int literal or Double literal or String literal, got "
 #define STATEMENT_LIST_EXPECTED                                            \
   "Expected identifier or '(' or dedent or 'var' or 'val' or 'return' or " \
-  "'if' or 'while' or Int literal or Double literal or String literal or " \
-  "'-', got "
+  "'if' or 'while' or Int literal or Double literal or String literal, got "
 
 /* ======================================================= parser helpers */
 
@@ -412,8 +412,12 @@ UTEST(parser_functions, expression_body_is_one_statement_block) {
 }
 
 UTEST(parser_functions, invalid_main_annotation) {
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "@main @main def main ( ) = 1 EOL",
-                            "2:2: Expected 'import' or 'def");
+  PROGRAM_SYNTAX_ERROR(PROLOG "@main @main def main ( ) = 1 EOL",
+                       "Syntactic error: 2:2: Expected 'import' or 'def' or "
+                       "identifier or '(' or dedent or 'var' or 'val' or "
+                       "'return' or 'if' or 'while' or Int literal or Double "
+                       "literal or String literal or end of line, got "
+                       "'@main' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "@main = 1 EOL", "got '='");
   // Only one EOL is allowed between @main and def.
   PROGRAM_SYNTAX_ERROR(PROLOG "@main EOL EOL def main ( ) = 1 EOL",
@@ -560,14 +564,16 @@ UTEST(parser_blocks, every_statement_kind) {
 }
 
 UTEST(parser_blocks, every_expression_start_as_statement) {
-  // First(expr) in Predict(statement) and Predict(statement-list).
+  // First(stmt-expr) in Predict(statement) and Predict(statement-list). '-'
+  // is not in it (statement_cannot_start_with_operator), a parenthesized
+  // negation is.
   static const struct {
     const char* tokens;
     const char* ast;
   } STARTS[] = {
       {"a", "a"},       {"1", "1"},          {"2.5", "2.5d"},
       {"\"s\"", "\"s\""}, {"( )", "()"},     {"( a )", "a"},
-      {"- a", "(neg a)"}, {"f ( )", "(call f)"},
+      {"( - a )", "(neg a)"}, {"f ( )", "(call f)"},
   };
   for (size_t i = 0; i < sizeof(STARTS) / sizeof(STARTS[0]); i++) {
     char tokens[256];
@@ -613,6 +619,41 @@ UTEST(parser_blocks, invalid_statement_list) {
   // Unexpected indentation inside a block.
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOL INDENT y EOL DEDENT"),
                             "got indent");
+}
+
+UTEST(parser_blocks, statement_cannot_start_with_operator) {
+  // Spec 1.2: a logical line cannot start with an operator. Unary '-' is
+  // rejected too, otherwise "- 2" would silently become a new statement.
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("- a EOL"),
+                       "Syntactic error: 3:2: " STATEMENT_EXPECTED "'-' \n");
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("x EOL - a EOL"),
+                       "Syntactic error: 4:1: " STATEMENT_LIST_EXPECTED
+                       "'-' \n");
+  // Also after a nested block, where the statement follows DEDENT.
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("while x do EOL INDENT 1 EOL DEDENT "
+                                    "- a EOL"),
+                            STATEMENT_LIST_EXPECTED "'-'");
+  // Binary operators cannot start a statement either.
+  static const char* const OPERATORS[] = {
+      "+", "*", "/", "<", "<=", ">", ">=", "==", "!="};
+  for (size_t i = 0; i < sizeof(OPERATORS) / sizeof(OPERATORS[0]); i++) {
+    char tokens[256];
+    char fragment[64];
+    snprintf(tokens, sizeof(tokens), IN_MAIN("x EOL %s a EOL"), OPERATORS[i]);
+    snprintf(fragment, sizeof(fragment), "got '%s'", OPERATORS[i]);
+    PROGRAM_SYNTAX_ERROR_WITH(tokens, fragment);
+  }
+}
+
+UTEST(parser_blocks, unary_minus_inside_statement_is_allowed) {
+  // Only the first token of a statement is restricted; after '=', 'return',
+  // '(' or another operator, '-' starts an expression as usual.
+  PROGRAM_OK(IN_MAIN("x = - 2 EOL val y = - a EOL return - a EOL "
+                     "( - a ) EOL f ( - a ) EOL b * - c EOL"),
+             MAIN_AST("(= x (neg 2)) (val y:? (neg a)) (return (neg a)) "
+                      "(neg a) (call f (neg a)) (* b (neg c))"));
+  PROGRAM_OK(PROLOG "def f ( ) = - a EOL",
+             "(prog (def f () ? (block (neg a))))");
 }
 
 UTEST(parser_blocks, missing_dedent) {
@@ -673,12 +714,16 @@ UTEST(parser_statements, semicolons) {
   PROGRAM_OK(IN_MAIN("x = 1 ;"), MAIN_AST("(= x 1)"));
   // Every token of Follow(eol-opt) inside a block can follow ';'.
   PROGRAM_OK(IN_MAIN("x ; var a = 1 ; val b = 2 ; 1 ; 2.5 ; \"s\" ; ( ) ; "
-                     "- a ; if x then EOL INDENT 1 EOL DEDENT else EOL INDENT "
+                     "if x then EOL INDENT 1 EOL DEDENT else EOL INDENT "
                      "2 EOL DEDENT"),
-             MAIN_AST("x (var a:? 1) (val b:? 2) 1 2.5d \"s\" () (neg a) "
+             MAIN_AST("x (var a:? 1) (val b:? 2) 1 2.5d \"s\" () "
                       "(if x (block 1) (block 2))"));
   PROGRAM_OK(IN_MAIN("x ; while x do EOL INDENT 1 EOL DEDENT"),
              MAIN_AST("x (while x (block 1))"));
+  // A statement cannot start with '-' after ';' either (grammar uses
+  // First(stmt-expr) for every statement, not only at the line start).
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x ; - a EOL"),
+                            "String literal or end of line, got '-'");
 }
 
 UTEST(parser_statements, invalid_line_end) {

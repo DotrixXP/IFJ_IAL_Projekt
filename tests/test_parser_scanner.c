@@ -380,6 +380,38 @@ UTEST(parser_scanner_newlines, expression_cannot_continue_on_next_line) {
   SOURCE_ERROR(MAIN_HEADER "  val x = 1 +\n    2\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  val x = 1\n    + 2\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  val x =\n    1\n", ERR_SYNTAX);
+  // Same indentation: the next line is a new logical line, not a
+  // continuation (spec 1.2).
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1 *\n  2\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  if x <\n  1 then\n    x\n  else\n    x\n",
+               ERR_SYNTAX);
+}
+
+UTEST(parser_scanner_newlines, logical_line_cannot_start_with_operator) {
+  // Spec 1.2: a logical line cannot start with an operator. Scala would read
+  // "- 2" as a continuation of the previous line, IFJ26 rejects it.
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1\n  + 2\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1\n  - 2\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1\n  * 2\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1\n  == 2\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1\n  -x\n", ERR_SYNTAX);
+  SOURCE_ERROR("import ifj26.*\ndef neg(a: Int): Int =\n  -a\n", ERR_SYNTAX);
+  // Inside parentheses the line break is whitespace, so this is one line.
+  SOURCE_OK(MAIN_HEADER "  val x = (1\n    - 2)\n",
+            "(prog (@main def main () Unit (block (val x:? (- 1 2)))))");
+  // Unary minus anywhere but at the start of a logical line is fine.
+  SOURCE_OK("import ifj26.*\n"
+            "def neg(a: Int): Int = -a\n"
+            "@main def main(): Unit =\n"
+            "  var x = -1\n"
+            "  x = -x\n"
+            "  (-x)\n"
+            "  print(-x)\n"
+            "  return -x\n",
+            "(prog (def neg (a:Int) Int (block (neg a))) "
+            "(@main def main () Unit (block (var x:? (neg 1)) "
+            "(= x (neg x)) (neg x) (call print (neg x)) "
+            "(return (neg x)))))");
 }
 
 /* ================================================== syntax errors */
