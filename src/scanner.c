@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "dynamic_string.h"
 #include "error_handler.h"
@@ -23,8 +24,18 @@ typedef enum {
   STATE_START,
   STATE_IDENTIFIER_OR_KEYWORD,
   STATE_INT,
+  STATE_DOT,
+  STATE_INT_UNDERSCORE,
+  STATE_INT_ZERO,
   STATE_DOUBLE,
+  STATE_DOUBLE_EXPONENT_LETTER,
+  STATE_DOUBLE_EXPONENT,
+  STATE_DOUBLE_EXPONENT_SIGN,
+  STATE_DOUBLE_DOT,
+  STATE_DOUBLE_UNDERSCORE,
+  STATE_DOUBLE_EXPONENT_UNDERSCORE,
   STATE_STRING,
+  STATE_MULTILINE_STRING,
   STATE_LINE_COMMENT,
   STATE_BLOCK_COMMENT,
   STATE_SLASH,
@@ -174,6 +185,20 @@ static void process_line_indentation(void) {
   }
 }
 
+static Token assemble_double_token(DynamicString* token_buffer) {
+  Token token =
+      create_token(TOKEN_LIT_DOUBLE, current_line, current_horizontal_pos);
+  errno = 0;
+  token.value.fp_value = strtod(token_buffer->data, NULL);
+
+  if (errno == ERANGE || !isfinite(token.value.fp_value)) {
+    string_free(token_buffer);
+    error_exit(ERR_LEX, "Double literal out of range!");
+  }
+  string_free(token_buffer);
+  return token;
+}
+
 Token get_next_token(void) {
   ScannerState state = STATE_START;
   DynamicString token_buffer;
@@ -194,6 +219,7 @@ Token get_next_token(void) {
     return create_token(TOKEN_DEDENT, current_line, current_horizontal_pos);
   }
 
+  int quote_count = 0;
   while (1) {
     int character = read_character();
 
@@ -356,7 +382,8 @@ Token get_next_token(void) {
         }
         if (character == '.') {
           trailing_comma = false;
-          return create_token(TOKEN_DOT, current_line, current_horizontal_pos);
+          state = STATE_DOT;
+          continue;
         }
         if (character == ';') {
           trailing_comma = false;
@@ -379,7 +406,20 @@ Token get_next_token(void) {
           continue;
         }
 
-        if (isdigit(character)) {
+        if (character == '0') {
+          trailing_comma = false;
+          if (string_new(&token_buffer, 16) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
+          }
+          if (string_append(&token_buffer, "0") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          state = STATE_INT_ZERO;
+          continue;
+        }
+        if (isdigit(character) && character != '0') {
           trailing_comma = false;
           if (string_new(&token_buffer, 16) != 0) {
             error_exit(ERR_COMPILER_INTERNAL,
@@ -452,6 +492,27 @@ Token get_next_token(void) {
 
         error_exit(ERR_LEX, "Invalid character");
         break;
+      case STATE_DOT:
+        if (isdigit(character)) {
+          if (string_new(&token_buffer, 16) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to allocate memory for token buffer");
+          }
+          if (string_append(&token_buffer, ".") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          state = STATE_DOUBLE;
+          continue;
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_DOT, current_line, current_horizontal_pos);
+        }
       case STATE_STRING_ESCAPE: {
         char escape_char;
 
@@ -493,6 +554,11 @@ Token get_next_token(void) {
           continue;
         }
         unget_character(character);
+        if (strcmp(token_buffer.data, "_") == 0) {
+          string_free(&token_buffer);
+          error_exit(ERR_LEX,
+                     "Invalid identifier: '_' is not allowed as an identifier");
+        }
         TokenType type = keyword_token(token_buffer.data);
         Token token = create_token(type, current_line, current_horizontal_pos);
 
@@ -526,16 +592,34 @@ Token get_next_token(void) {
 
         return token;
       case STATE_INT:
-        if (isalpha(character)) {
-          error_exit(ERR_LEX, "Invalid character in integer literal");
-        }
+        if (character == '.') {
+          state = STATE_DOUBLE_DOT;
+          if (string_append(&token_buffer, ".") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else if (character == 'e' || character == 'E') {
+          state = STATE_DOUBLE_EXPONENT_LETTER;
+          if (string_append(&token_buffer, "e") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else if (isdigit(character)) {
+          const char int_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, int_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
 
-        if (character == EOF || character == '\n' || character == ' ' ||
-            character == '+' || character == '-' || character == '*' ||
-            character == '/' || character == '(' || character == ')' ||
-            character == ',' || character == ';' || character == ':' ||
-            character == '=' || character == '<' || character == '>' ||
-            character == '!' || character == '\t') {
+        } else if (character == 'd' || character == 'D') {
+          return assemble_double_token(&token_buffer);
+        } else if (character == '_') {
+          state = STATE_INT_UNDERSCORE;
+          continue;
+        } else {
           unget_character(character);
           Token token =
               create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
@@ -550,54 +634,93 @@ Token get_next_token(void) {
 
           string_free(&token_buffer);
           return token;
-        } else if (character == '.') {
-          state = STATE_DOUBLE;
-          if (string_append(&token_buffer, ".") != 0) {
-            error_exit(ERR_COMPILER_INTERNAL,
-                       "Failed to append to token buffer");
-          }
-          continue;
-        } else if (isdigit(character)) {
+        }
+        continue;
+      case STATE_INT_UNDERSCORE:
+        if (isdigit(character)) {
+          state = STATE_INT;
           const char int_part[2] = {character, '\0'};
           if (string_append(&token_buffer, int_part) != 0) {
             error_exit(ERR_COMPILER_INTERNAL,
                        "Failed to append to token buffer");
           }
           continue;
+
+        } else if (character == '_') {
+          continue;
         } else {
-          error_exit(ERR_LEX, "Invalid character in integer literal");
+          error_exit(ERR_LEX,
+                     "Invalid character in integer literal after underscore");
         }
-
-        continue;
-      case STATE_DOUBLE:
-        if (string_get_last(&token_buffer) == '.') {
-          if (!isdigit(character)) {
-            error_exit(ERR_LEX, "Invalid character in double literal");
+      case STATE_DOUBLE_UNDERSCORE:
+        if (isdigit(character)) {
+          state = STATE_DOUBLE;
+          const char int_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, int_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
           }
-        }
+          continue;
 
-        if (isalpha(character)) {
-          error_exit(ERR_LEX, "Invalid character in double literal");
+        } else if (character == '_') {
+          continue;
+        } else {
+          error_exit(ERR_LEX,
+                     "Invalid character in integer literal after underscore");
         }
+      case STATE_DOUBLE_EXPONENT_UNDERSCORE:
+        if (isdigit(character)) {
+          state = STATE_DOUBLE_EXPONENT;
+          const char int_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, int_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
 
-        if (character == EOF || character == '\n' || character == ' ' ||
-            character == '+' || character == '-' || character == '*' ||
-            character == '/' || character == '(' || character == ')' ||
-            character == ',' || character == '.' || character == ';' ||
-            character == ':' || character == '=' || character == '<' ||
-            character == '>' || character == '!' || character == '\t') {
+        } else if (character == '_') {
+          continue;
+        } else {
+          error_exit(ERR_LEX,
+                     "Invalid character in integer literal after underscore");
+        }
+      case STATE_INT_ZERO:
+        if (character == '.') {
+          state = STATE_DOUBLE_DOT;
+          if (string_append(&token_buffer, ".") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+        } else if (isdigit(character) || character == '_') {
+          string_free(&token_buffer);
+          error_exit(ERR_LEX, "Invalid number after leading zero");
+        } else if (character == 'e' || character == 'E') {
+          state = STATE_DOUBLE_EXPONENT_LETTER;
+          if (string_append(&token_buffer, "e") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+        } else if (character == 'd' || character == 'D') {
+          return assemble_double_token(&token_buffer);
+        } else {
           unget_character(character);
-          Token token = create_token(TOKEN_LIT_DOUBLE, current_line,
-                                     current_horizontal_pos);
-          errno = 0;
-          token.value.fp_value = strtod(token_buffer.data, NULL);
-
-          if (errno == ERANGE || !isfinite(token.value.fp_value)) {
-            string_free(&token_buffer);
-            error_exit(ERR_LEX, "Double literal out of range");
-          }
+          Token token =
+              create_token(TOKEN_LIT_INT, current_line, current_horizontal_pos);
+          token.value.int_value = 0;
           string_free(&token_buffer);
           return token;
+        }
+        continue;
+      case STATE_DOUBLE:
+        if (character == 'e' || character == 'E') {
+          state = STATE_DOUBLE_EXPONENT_LETTER;
+          if (string_append(&token_buffer, "e") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else if (character == 'd' || character == 'D') {
+          return assemble_double_token(&token_buffer);
         } else if (isdigit(character)) {
           const char double_part[2] = {character, '\0'};
           if (string_append(&token_buffer, double_part) != 0) {
@@ -605,10 +728,76 @@ Token get_next_token(void) {
                        "Failed to append to token buffer");
           }
           continue;
+        } else if (character == '_') {
+          state = STATE_DOUBLE_UNDERSCORE;
+          continue;
         } else {
-          error_exit(ERR_LEX, "Invalid character in double literal");
+          unget_character(character);
+          return assemble_double_token(&token_buffer);
+        }
+      case STATE_DOUBLE_DOT:
+        if (isdigit(character)) {
+          state = STATE_DOUBLE;
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else {
+          error_exit(ERR_LEX, "Invalid character in double literal after dot");
         }
         continue;
+      case STATE_DOUBLE_EXPONENT_LETTER:
+        if (isdigit(character)) {
+          state = STATE_DOUBLE_EXPONENT;
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else if (character == '+' || character == '-') {
+          state = STATE_DOUBLE_EXPONENT_SIGN;
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else {
+          error_exit(ERR_LEX, "Invalid character in double literal exponent");
+        }
+        continue;
+      case STATE_DOUBLE_EXPONENT_SIGN:
+        if (isdigit(character)) {
+          state = STATE_DOUBLE_EXPONENT;
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else {
+          error_exit(ERR_LEX, "Invalid character in double literal exponent");
+        }
+      case STATE_DOUBLE_EXPONENT:
+        if (isdigit(character)) {
+          const char double_part[2] = {character, '\0'};
+          if (string_append(&token_buffer, double_part) != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          continue;
+        } else if (character == '_') {
+          state = STATE_DOUBLE_EXPONENT_UNDERSCORE;
+          continue;
+        } else if (character == 'd' || character == 'D') {
+          return assemble_double_token(&token_buffer);
+        } else {
+          unget_character(character);
+          return assemble_double_token(&token_buffer);
+        }
       case STATE_STRING:
         if (character == EOF) {
           error_exit(ERR_LEX, "Unexpected end of file in string literal");
@@ -628,6 +817,15 @@ Token get_next_token(void) {
         }
 
         if (character == '"') {
+          if (token_buffer.length == 0) {
+            int next_char = read_character();
+            if (next_char == '"') {
+              state = STATE_MULTILINE_STRING;
+              quote_count = 0;
+              continue;
+            }
+            unget_character(next_char);
+          }
           Token token = create_token(TOKEN_LIT_STRING, current_line,
                                      current_horizontal_pos);
           token.value.str_value = token_buffer.data;
@@ -639,6 +837,42 @@ Token get_next_token(void) {
           error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
         }
 
+        continue;
+      case STATE_MULTILINE_STRING:
+        if (character == EOF) {
+          error_exit(ERR_LEX, "Unexpected end of file in string literal");
+        }
+
+        if (character > 127) {
+          error_exit(ERR_LEX, "Non-ASCII character in string literal");
+        }
+
+        if (character == '"') {
+          quote_count++;
+          if (quote_count == 3) {
+            Token token = create_token(TOKEN_LIT_STRING, current_line,
+                                       current_horizontal_pos);
+            token.value.str_value = token_buffer.data;
+            return token;
+          }
+          continue;
+        }
+
+        while (quote_count > 0) {
+          if (string_append(&token_buffer, "\"") != 0) {
+            error_exit(ERR_COMPILER_INTERNAL,
+                       "Failed to append to token buffer");
+          }
+          quote_count--;
+        }
+        if (character == '\n') {
+          current_line++;
+          current_horizontal_pos = 0;
+        }
+        const char ml_part[2] = {character, '\0'};
+        if (string_append(&token_buffer, ml_part) != 0) {
+          error_exit(ERR_COMPILER_INTERNAL, "Failed to append to token buffer");
+        }
         continue;
       case STATE_LINE_COMMENT:
         if (character == EOF) {
