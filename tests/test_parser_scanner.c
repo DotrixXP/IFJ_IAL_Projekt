@@ -442,3 +442,112 @@ UTEST(parser_scanner_errors, lexical_errors_win) {
   SOURCE_ERROR(MAIN_HEADER "  val x = \"abc\n", ERR_LEX);
   SOURCE_ERROR("import ifj26.*\n@mian def main(): Unit = 1\n", ERR_LEX);
 }
+
+/* ========================================== trial-submission regressions */
+
+#define SOURCE_ERROR_ANY2(source, code1, code2)                           \
+  do {                                                                    \
+    const ChildResult* run_ = run_source(source);                         \
+    EXPECT_TRUE(run_->status == (code1) || run_->status == (code2));      \
+    EXPECT_STREQ("", run_->out);                                          \
+    EXPECT_TRUE(has_error_prefix(run_->err, run_->status));               \
+    if (run_->status != (code1) && run_->status != (code2)) {             \
+      fprintf(stderr, "  child status: %d, out: %s, err: %s\n",           \
+              run_->status, run_->out, run_->err);                        \
+    }                                                                     \
+  } while (0)
+
+/* Finding A (test 17): leading zeros in Int literals must fail with 1 or 2. */
+UTEST(parser_scanner_trial, leading_zero_int_rejected) {
+  SOURCE_ERROR_ANY2(MAIN_HEADER "  val x = 007\n  print(x)\n", ERR_LEX,
+                    ERR_SYNTAX);
+  SOURCE_ERROR_ANY2(MAIN_HEADER "  val x = 00\n  print(x)\n", ERR_LEX,
+                    ERR_SYNTAX);
+  SOURCE_ERROR_ANY2(MAIN_HEADER "  val x = 0123\n  print(x)\n", ERR_LEX,
+                    ERR_SYNTAX);
+}
+
+/* Finding B (test 81): lone '_' is not an identifier (exit 1 or 2). */
+UTEST(parser_scanner_trial, lone_underscore_rejected) {
+  SOURCE_ERROR_ANY2(MAIN_HEADER "  val _ = 5\n  print(1)\n", ERR_LEX,
+                    ERR_SYNTAX);
+  SOURCE_ERROR_ANY2(MAIN_HEADER "  var _ = 1\n  _ = 2\n  print(_)\n", ERR_LEX,
+                    ERR_SYNTAX);
+}
+
+/* Finding C (test 82): digits followed by letters/strings are two tokens,
+ * so invalid placement must fail with syntax error 2, not lexical error 1. */
+UTEST(parser_scanner_trial, digits_followed_by_letter_or_string_is_syntax_error) {
+  SOURCE_ERROR(MAIN_HEADER "  val 1abc = 5\n  print(1)\n", ERR_SYNTAX);
+  SOURCE_ERROR("import ifj26.*\ndef 2f(): Int = 1\n@main def main(): Unit = ()\n",
+               ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  print(5\"a\")\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1e5e5\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val x = 1_000 +\n", ERR_SYNTAX);
+}
+
+/* Finding D (tests 207, 64): ')' indented more than logical line is valid,
+ * and invalid indentation inside brackets reports syntax error 2. */
+UTEST(parser_scanner_trial, bracket_indentation_valid_and_syntax_error) {
+  SOURCE_OK(MAIN_HEADER
+            "  print(\n"
+            "    \"hello\"\n"
+            "    )\n",
+            "(prog (@main def main () Unit (block (call print \"hello\"))))");
+  SOURCE_OK(MAIN_HEADER
+            "  print(x,\n"
+            "        x\n"
+            "       )\n",
+            "(prog (@main def main () Unit (block (call print x x))))");
+  SOURCE_ERROR(MAIN_HEADER "  val x = (1 +\n  2)\n  print(x)\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  print(\n    \"hello\"\n)\n", ERR_SYNTAX);
+}
+
+/* Finding E (tests 205, 249, 261, 263) + leading-dot Double (.5). */
+UTEST(parser_scanner_trial, numeric_literal_forms_and_builtins) {
+  SOURCE_OK(MAIN_HEADER
+            "  val million = 1_000_000\n"
+            "  val d1 = 1e3\n"
+            "  val d2 = 2E-3\n"
+            "  val d3 = 5d\n"
+            "  val d4 = 1_000.5\n"
+            "  val d5 = 1.5e3\n"
+            "  val d6 = 1.5D\n"
+            "  val d7 = .5\n"
+            "  print(1e10)\n"
+            "  val i = toInt(1e9)\n"
+            "  val s = toStr(1_000_000)\n",
+            "(prog (@main def main () Unit (block "
+            "(val million:? 1000000) "
+            "(val d1:? 1000d) "
+            "(val d2:? 0.002d) "
+            "(val d3:? 5d) "
+            "(val d4:? 1000.5d) "
+            "(val d5:? 1500d) "
+            "(val d6:? 1.5d) "
+            "(val d7:? 0.5d) "
+            "(call print 1e+10d) "
+            "(val i:? (call toInt 1e+09d)) "
+            "(val s:? (call toStr 1000000)))))");
+}
+
+/* Finding F (tests 203, 204, 264): single-line and multi-line raw strings. */
+UTEST(parser_scanner_trial, triple_quoted_strings_single_and_multiline) {
+  SOURCE_OK(MAIN_HEADER
+            "  val a = \"\"\"Hello\"\"\"\n"
+            "  val b = \"\"\"\"\"\"\n"
+            "  val c = \"\"\"say \"hi\" now\"\"\"\n",
+            "(prog (@main def main () Unit (block "
+            "(val a:? \"Hello\") (val b:? \"\") (val c:? \"say \"hi\" now\"))))");
+  SOURCE_OK(MAIN_HEADER
+            "  val s = \"\"\"A\n"
+            " hoj s\\nvete\n"
+            "   \"\"\"\n"
+            "  print(s)\n"
+            "  print(strLength(\"\"\"a\n"
+            "b\"\"\"))\n",
+            "(prog (@main def main () Unit (block "
+            "(val s:? \"A\n hoj s\\nvete\n   \") "
+            "(call print s) "
+            "(call print (call strLength \"a\nb\")))))");
+}

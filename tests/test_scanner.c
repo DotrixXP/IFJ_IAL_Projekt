@@ -260,6 +260,146 @@ static void check_text(int* utest_result, const char* source,
   check_text_input(utest_result, source, expected, count);
 }
 
+/* Trial-submission finding A: a leading zero may either fail lexically (1)
+ * or end the '0' literal so the next token starts immediately (2 in parser).
+ * In neither case may "007" / "00" / "0123" / "0_1" merge into one Int. */
+static void check_leading_zero_not_merged(int* utest_result,
+                                          const char* source) {
+  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, CHECKS_PASSED = 252,
+         TIMEOUT_SECONDS = 2 };
+  FILE* input = tmpfile();
+  FILE* diagnostic = tmpfile();
+  ASSERT_NE(NULL, input);
+  ASSERT_NE(NULL, diagnostic);
+  size_t length = strlen(source);
+  ASSERT_EQ(length, fwrite(source, 1, length, input));
+  ASSERT_EQ(0, fseek(input, 0, SEEK_SET));
+  ASSERT_EQ(0, fflush(NULL));
+
+  pid_t child = fork();
+  ASSERT_NE((pid_t)-1, child);
+  if (child == 0) {
+    if (dup2(fileno(input), STDIN_FILENO) == -1 ||
+        dup2(fileno(diagnostic), STDERR_FILENO) == -1) {
+      _exit(SETUP_FAILED);
+    }
+    fclose(input);
+    fclose(diagnostic);
+    clearerr(stdin);
+    signal(SIGALRM, SIG_DFL);
+    alarm(TIMEOUT_SECONDS);
+
+    int child_result = UTEST_TEST_PASSED;
+    Token first = get_next_token();
+    if (first.type == TOKEN_ERROR) {
+      release_token(first);
+      test_child_exit(CHECKS_PASSED);
+    }
+    Token second = get_next_token();
+    if (first.type != TOKEN_LIT_INT || first.value.int_value != 0 ||
+        second.type == TOKEN_EOL || second.type == TOKEN_EOF) {
+      fprintf(stderr,
+              "Leading zero input '%s' merged into a single integer token\n",
+              source);
+      child_result = UTEST_TEST_FAILURE;
+    }
+    release_token(first);
+    release_token(second);
+    scanner_free_function_list();
+    scanner_free_stack();
+    fflush(NULL);
+    test_child_exit(child_result == UTEST_TEST_PASSED ? CHECKS_PASSED
+                                                     : ASSERTION_FAILED);
+  }
+
+  fclose(input);
+  int status = 0;
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited == -1 && errno == EINTR);
+  char output[4096] = {0};
+  rewind(diagnostic);
+  size_t bytes = fread(output, 1, sizeof(output) - 1, diagnostic);
+  int read_error = ferror(diagnostic);
+  fclose(diagnostic);
+  ASSERT_EQ(0, read_error);
+  ASSERT_LT(bytes, sizeof(output) - 1);
+  ASSERT_EQ(child, waited);
+  ASSERT_TRUE(WIFEXITED(status));
+  int code = WEXITSTATUS(status);
+  if (code != ERR_LEX && code != CHECKS_PASSED) {
+    fprintf(stderr, "%sScanner child exit status: %d\n", output, code);
+  }
+  EXPECT_TRUE(code == ERR_LEX || code == CHECKS_PASSED);
+}
+
+/* Trial-submission finding B: a lone '_' must never become TOKEN_IDENTIFIER.
+ * Either ERR_LEX (1) or a distinct non-identifier token is valid. */
+static void check_lone_underscore_not_identifier(int* utest_result,
+                                                 const char* source) {
+  enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, CHECKS_PASSED = 252,
+         TIMEOUT_SECONDS = 2 };
+  FILE* input = tmpfile();
+  FILE* diagnostic = tmpfile();
+  ASSERT_NE(NULL, input);
+  ASSERT_NE(NULL, diagnostic);
+  size_t length = strlen(source);
+  ASSERT_EQ(length, fwrite(source, 1, length, input));
+  ASSERT_EQ(0, fseek(input, 0, SEEK_SET));
+  ASSERT_EQ(0, fflush(NULL));
+
+  pid_t child = fork();
+  ASSERT_NE((pid_t)-1, child);
+  if (child == 0) {
+    if (dup2(fileno(input), STDIN_FILENO) == -1 ||
+        dup2(fileno(diagnostic), STDERR_FILENO) == -1) {
+      _exit(SETUP_FAILED);
+    }
+    fclose(input);
+    fclose(diagnostic);
+    clearerr(stdin);
+    signal(SIGALRM, SIG_DFL);
+    alarm(TIMEOUT_SECONDS);
+
+    int child_result = UTEST_TEST_PASSED;
+    Token token = get_next_token();
+    if (token.type == TOKEN_IDENTIFIER || token.type == TOKEN_EOF ||
+        token.type == TOKEN_EOL) {
+      fprintf(stderr, "Lone '_' produced forbidden token type %d\n",
+              (int)token.type);
+      child_result = UTEST_TEST_FAILURE;
+    }
+    release_token(token);
+    scanner_free_function_list();
+    scanner_free_stack();
+    fflush(NULL);
+    test_child_exit(child_result == UTEST_TEST_PASSED ? CHECKS_PASSED
+                                                     : ASSERTION_FAILED);
+  }
+
+  fclose(input);
+  int status = 0;
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited == -1 && errno == EINTR);
+  char output[4096] = {0};
+  rewind(diagnostic);
+  size_t bytes = fread(output, 1, sizeof(output) - 1, diagnostic);
+  int read_error = ferror(diagnostic);
+  fclose(diagnostic);
+  ASSERT_EQ(0, read_error);
+  ASSERT_LT(bytes, sizeof(output) - 1);
+  ASSERT_EQ(child, waited);
+  ASSERT_TRUE(WIFEXITED(status));
+  int code = WEXITSTATUS(status);
+  if (code != ERR_LEX && code != CHECKS_PASSED) {
+    fprintf(stderr, "%sScanner child exit status: %d\n", output, code);
+  }
+  EXPECT_TRUE(code == ERR_LEX || code == CHECKS_PASSED);
+}
+
 UTEST(scanner, suppresses_eol_inside_indented_parentheses) {
   CHECK_TEXT("  (\n    1\n  )\n", K(LPAREN), I(1), K(RPAREN), K(EOL));
 }
@@ -402,9 +542,8 @@ UTEST(scanner, long_numeric_literals_preserve_values) {
              I(INT64_C(123456789012345678)), D(123456789012345.25), K(EOL));
 }
 
-UTEST(scanner, leading_zeroes_do_not_make_an_integer_out_of_range) {
-  CHECK_TEXT("00000000000000000000000000000000000000000042", I(42), K(EOL));
-}
+/* Spec 1.1 (trial-submission finding A): nonzero Int literals must not start
+ * with '0'. Leading-zero checks live in scanner_trial below. */
 
 UTEST(scanner, integer_part_of_double_may_exceed_integer_range) {
   CHECK_TEXT("1000000000000000000000000000000.0", D(1e30), K(EOL));
@@ -810,6 +949,11 @@ UTEST(scanner, token_positions_after_lookahead_and_newline) {
     check_text_input(utest_result, source, NULL, 0); \
   }
 
+#define REJECT_SYNTAX_TEST(name, source)                                  \
+  UTEST(scanner_rejects_syntax, name) {                                   \
+    check_text_with_exit_code(utest_result, source, NULL, 0, ERR_SYNTAX); \
+  }
+
 REJECT_TEST(tab_at_start_of_line, "\t1\n")
 REJECT_TEST(tab_after_indentation_spaces, "  \t1\n")
 REJECT_TEST(tab_on_later_line, "1\n  \t2\n")
@@ -818,8 +962,6 @@ REJECT_TEST(tab_before_block_comment, "\t/* comment */\n")
 REJECT_TEST(missing_fractional_digits_at_eof, "42.")
 REJECT_TEST(missing_fractional_digits_before_newline, "42.\n")
 REJECT_TEST(missing_fractional_digits_before_operator, "42.+1")
-REJECT_TEST(letters_in_integer, "123abc")
-REJECT_TEST(letters_in_double, "1.2abc")
 REJECT_TEST(invalid_integer_delimiter, "1$")
 REJECT_TEST(invalid_double_delimiter, "1.2$")
 REJECT_TEST(unknown_hex_escape, "\"hello\\x20\"")
@@ -971,8 +1113,8 @@ UTEST(scanner, first_line_indentation_still_bounds_parentheses) {
   CHECK_TEXT("\n  (\n    1\n  )", K(LPAREN), I(1), K(RPAREN), K(EOL));
 }
 
-REJECT_TEST(first_line_parentheses_need_deeper_continuation,
-            "\n  (\n  1)")
+REJECT_SYNTAX_TEST(first_line_parentheses_need_deeper_continuation,
+                   "\n  (\n  1)")
 REJECT_TEST(tab_before_first_token_after_blank_line, "\n\timport ifj26.*")
 REJECT_TEST(tab_at_start_of_line_inside_parentheses, "f(1,\n\t2)")
 REJECT_TEST(tab_at_start_of_line_after_code_line, "x\t1\n\ty")
@@ -990,11 +1132,20 @@ UTEST(scanner, brackets_do_not_create_logical_indentation) {
              ID("value"), K(RPAREN), K(EOL), K(DEDENT), K(EOF));
 }
 
-REJECT_TEST(brackets_invalid_inside_indentation, "def f\n (\nvalue\n )\n x")
-REJECT_TEST(brackets_invalid_closing_bracket_indentation, "def f\n (\n  value\n  )\n x")
-REJECT_TEST(brackets_require_indentation_at_zero, "def foo(\na,\n)")
-REJECT_TEST(trailing_comma_with_indented_closing_bracket,
-            "def foo(\n    a,\n   )")
+REJECT_SYNTAX_TEST(brackets_invalid_inside_indentation,
+                   "def f\n (\nvalue\n )\n x")
+UTEST(scanner, closing_bracket_may_be_indented_more_than_logical_line) {
+  /* Spec 1.2 (trial-submission finding D / test 207): a line starting with ')'
+   * only needs to be indented more than the start of the logical line. */
+  CHECK_TEXT("def f\n (\n  value\n  )\n x", K(KW_DEF), ID("f"), K(EOL),
+             K(INDENT), K(LPAREN), ID("value"), K(RPAREN), K(EOL), ID("x"),
+             K(EOL), K(DEDENT), K(EOF));
+}
+REJECT_SYNTAX_TEST(brackets_require_indentation_at_zero, "def foo(\na,\n)")
+UTEST(scanner, trailing_comma_with_indented_closing_bracket_is_valid) {
+  CHECK_TEXT("def foo(\n    a,\n   )", K(KW_DEF), ID("foo"), K(LPAREN),
+             ID("a"), K(COMMA), K(RPAREN), K(EOL));
+}
 
 UTEST(scanner, multiline_trailing_comma_is_valid) {
   CHECK_TEXT("def foo(\n    a,\n)",
@@ -1057,12 +1208,15 @@ UTEST(scanner, line_comment_ends_multiline_comment_restriction) {
              K(DIVIDE), I(2), K(EOL));
 }
 
-REJECT_TEST(nested_bracket_contents_must_exceed_logical_line,
-            "def f\n  x(\n    g(\n  3))")
-REJECT_TEST(nested_closing_bracket_must_match_its_opening_line,
-            "f(\n  g(\n    1\n ),\n)")
-REJECT_TEST(indentation_inside_parentheses_checked_after_multiline_comment,
-            "(1,/* first\nlast */\n2)")
+REJECT_SYNTAX_TEST(nested_bracket_contents_must_exceed_logical_line,
+                   "def f\n  x(\n    g(\n  3))")
+UTEST(scanner, nested_closing_bracket_indented_more_than_logical_line) {
+  /* Logical line 'f(' starts at column 0; ' ),' at indent 1 exceeds 0. */
+  CHECK_TEXT("f(\n  g(\n    1\n ),\n)", ID("f"), K(LPAREN), ID("g"), K(LPAREN),
+             I(1), K(RPAREN), K(COMMA), K(RPAREN), K(EOL));
+}
+REJECT_SYNTAX_TEST(indentation_inside_parentheses_checked_after_multiline_comment,
+                   "(1,/* first\nlast */\n2)")
 
 UTEST(scanner_rejects, dedent_must_match_an_existing_level) {
   const char* sources[] = {
@@ -1099,11 +1253,6 @@ UTEST(scanner_rejects, double_literal_overflow) {
 
 /* The trailing-token restriction is syntactic, so these expect code 2,
  * rather than accepting a lexical error as a successful rejection. */
-#define REJECT_SYNTAX_TEST(name, source)                         \
-  UTEST(scanner_rejects_syntax, name) {                          \
-    check_text_with_exit_code(utest_result, source, NULL, 0, ERR_SYNTAX); \
-  }
-
 REJECT_SYNTAX_TEST(identifier_after_multiline_comment, "1/* first\nlast */next")
 REJECT_SYNTAX_TEST(operator_after_multiline_comment, "1/* first\nlast */+2")
 REJECT_SYNTAX_TEST(division_after_multiline_comment, "1/* first\nlast */ / 2")
@@ -1165,3 +1314,164 @@ UTEST(scanner, factorial_scala_complete_token_stream) {
                            0, NULL, 0, NULL);
   fclose(input);
 }
+
+/* ============================================ trial-submission regressions */
+/* Tests derived from the trial-submission failure analysis (findings A-F and
+ * leading-dot Double literals from IFJ26 spec 1.1/1.2). */
+
+/* --- Finding A: leading zeros in Int literals (test 17) --- */
+UTEST(scanner_trial, leading_zero_int_literals_are_not_merged) {
+  const char* sources[] = {
+      "007",
+      "00",
+      "0123",
+      "00000000000000000000000000000000000000000042",
+      "0_0",
+      "0_1",
+  };
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    check_leading_zero_not_merged(utest_result, sources[i]);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
+UTEST(scanner_trial, zero_alone_and_zero_based_doubles_stay_valid) {
+  CHECK_TEXT("0 0.0 0.5 0e1 0E+0 0d 0D 0.0d 0.5e-2D",
+             I(0), D(0.0), D(0.5), D(0.0), D(0.0), D(0.0), D(0.0), D(0.0),
+             D(0.005), K(EOL));
+}
+
+/* --- Finding B: lone '_' is not an identifier (test 81) --- */
+UTEST(scanner_trial, lone_underscore_is_not_an_identifier) {
+  const char* sources[] = {"_", "_\n", "_ = 5"};
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    check_lone_underscore_not_identifier(utest_result, sources[i]);
+    if (*utest_result != UTEST_TEST_PASSED) {
+      return;
+    }
+  }
+}
+
+UTEST(scanner_trial, identifiers_containing_underscore_stay_valid) {
+  CHECK_TEXT("_x a_b x_ __ _0",
+             ID("_x"), ID("a_b"), ID("x_"), ID("__"), ID("_0"), K(EOL));
+}
+
+/* --- Finding C: digits followed by letters/strings split into two tokens (test 82) --- */
+UTEST(scanner_trial, integer_followed_by_identifier_is_two_tokens) {
+  CHECK_TEXT("1abc 123abc 2f() 5f",
+             I(1), ID("abc"), I(123), ID("abc"), I(2), ID("f"),
+             K(LPAREN), K(RPAREN), I(5), ID("f"), K(EOL));
+}
+
+UTEST(scanner_trial, double_followed_by_identifier_is_two_tokens) {
+  CHECK_TEXT("1.2abc 1e5e5 1.5f",
+             D(1.2), ID("abc"), D(1e5), ID("e5"), D(1.5), ID("f"), K(EOL));
+}
+
+UTEST(scanner_trial, numeric_literal_followed_by_string_is_two_tokens) {
+  CHECK_TEXT("5\"a\" 1.5\"b\" 5d\"c\"",
+             I(5), S("a"), D(1.5), S("b"), D(5.0), S("c"), K(EOL));
+}
+
+/* --- Finding D: bracket indentation and exit code 2 (tests 64, 207) --- */
+UTEST(scanner_trial, closing_bracket_indented_more_than_logical_line) {
+  CHECK_TEXT("  print(\n    \"hello\"\n    )",
+             ID("print"), K(LPAREN), S("hello"), K(RPAREN), K(EOL));
+}
+
+UTEST(scanner_trial, closing_bracket_aligned_under_open_paren) {
+  CHECK_TEXT("  print(x,\n        x\n       )",
+             ID("print"), K(LPAREN), ID("x"), K(COMMA), ID("x"), K(RPAREN),
+             K(EOL));
+}
+
+REJECT_SYNTAX_TEST(closing_bracket_less_indented_than_logical_line,
+                   "  print(\n    \"hello\"\n)")
+REJECT_SYNTAX_TEST(bracket_continuation_at_same_indent_as_logical_line,
+                   "  val x = (1 +\n  2)")
+REJECT_SYNTAX_TEST(bracket_continuation_less_indented_than_logical_line,
+                   "  val x = (1 +\n 2)")
+
+/* --- Finding E: underscores, exponents, d/D suffix, and leading dot (tests 205, 249, 261, 263) --- */
+UTEST(scanner_trial, integer_literals_with_underscores) {
+  CHECK_TEXT("1_000 1_000_000 1__0 1___2___3",
+             I(1000), I(1000000), I(10), I(123), K(EOL));
+}
+
+UTEST(scanner_trial, double_literals_with_exponent) {
+  CHECK_TEXT("1e3 2E-3 1e+3 1e10 1e9 1.5e3 1.5E-3 0.25e+2",
+             D(1e3), D(2e-3), D(1e3), D(1e10), D(1e9), D(1.5e3), D(1.5e-3),
+             D(25.0), K(EOL));
+}
+
+UTEST(scanner_trial, double_literals_with_d_suffix) {
+  CHECK_TEXT("5d 5D 0d 0D 1_000d 1.5d 1.5D 1e3d 1.5e-2D",
+             D(5.0), D(5.0), D(0.0), D(0.0), D(1000.0), D(1.5), D(1.5),
+             D(1000.0), D(0.015), K(EOL));
+}
+
+UTEST(scanner_trial, double_literals_with_underscores) {
+  CHECK_TEXT("1_000.5 3.14_15 1_000.25_5 1_0e1_0 1_0.5_0e+1_0d",
+             D(1000.5), D(3.1415), D(1000.255), D(10e10), D(10.5e10), K(EOL));
+}
+
+UTEST(scanner_trial, double_literals_starting_with_dot) {
+  CHECK_TEXT(".5 .5e2 .5d .25_5",
+             D(0.5), D(50.0), D(0.5), D(0.255), K(EOL));
+}
+
+REJECT_TEST(trailing_underscore_in_integer, "1_")
+REJECT_TEST(double_trailing_underscore_in_integer, "1__")
+REJECT_TEST(underscore_before_decimal_point, "1_.5")
+REJECT_TEST(underscore_after_decimal_point, "1._5")
+REJECT_TEST(trailing_underscore_in_fraction, "1.5_")
+REJECT_TEST(underscore_before_exponent, "1_e3")
+REJECT_TEST(underscore_after_exponent, "1e_3")
+REJECT_TEST(underscore_after_exponent_sign, "1e+_3")
+REJECT_TEST(trailing_underscore_in_exponent, "1e3_")
+REJECT_TEST(underscore_before_d_suffix, "1_d")
+REJECT_TEST(underscore_before_d_suffix_in_double, "1.5_d")
+REJECT_TEST(underscore_before_d_suffix_in_exponent, "1e3_d")
+REJECT_TEST(missing_exponent_digits_lower, "1e")
+REJECT_TEST(missing_exponent_digits_upper, "1E")
+REJECT_TEST(missing_exponent_digits_after_plus, "1e+")
+REJECT_TEST(missing_exponent_digits_after_minus, "1e-")
+REJECT_TEST(missing_exponent_digits_in_double, "1.5e")
+REJECT_TEST(missing_exponent_digits_in_double_sign, "1.5E-")
+REJECT_TEST(missing_exponent_digits_before_d, "1ed")
+REJECT_TEST(double_exponent_overflow, "1e400")
+
+/* --- Finding F: triple-quoted raw strings (tests 203, 204, 264) --- */
+UTEST(scanner_trial, single_line_triple_quoted_strings) {
+  CHECK_TEXT("\"\"\"Hello\"\"\" \"\"\"\"\"\" \"\"\"say \"hi\" now\"\"\" \"\"\"a\"\"b\"\"\"",
+             S("Hello"), S(""), S("say \"hi\" now"), S("a\"\"b"), K(EOL));
+}
+
+UTEST(scanner_trial, multiline_triple_quoted_string_spec_example) {
+  CHECK_TEXT("val s = \"\"\"A\n hoj s\\nvete\n   \"\"\"",
+             K(KW_VAL), ID("s"), K(ASSIGN), S("A\n hoj s\\nvete\n   "),
+             K(EOL));
+}
+
+UTEST(scanner_trial, triple_quoted_string_keeps_backslashes_literal) {
+  CHECK_TEXT("\"\"\"\\t\\r\\\\\\\"\\q\"\"\"",
+             S("\\t\\r\\\\\\\"\\q"), K(EOL));
+}
+
+UTEST(scanner_trial, multiline_triple_quoted_string_tracks_lines_and_ignores_layout) {
+  /* Inner newlines at column 0 inside an indented block must not emit EOL or
+   * DEDENT, while still incrementing current_line for following tokens. */
+  CHECK_TEXT("def f\n  val s = \"\"\"a\nb\nc\"\"\"\n  1",
+             K(KW_DEF), ID("f"), K(EOL), K(INDENT),
+             K(KW_VAL), ID("s"), K(ASSIGN), S("a\nb\nc"), K(EOL),
+             PI(1, 5, 3), K(EOL), K(DEDENT));
+}
+
+REJECT_TEST(unterminated_triple_quoted_string, "\"\"\"hello")
+REJECT_TEST(unterminated_triple_quoted_string_one_quote, "\"\"\"hello\"")
+REJECT_TEST(unterminated_triple_quoted_string_two_quotes, "\"\"\"hello\"\"")
+REJECT_TEST(unterminated_multiline_triple_quoted_string, "\"\"\"line1\nline2")
+REJECT_TEST(non_ascii_in_triple_quoted_string, "\"\"\"\xc5\xbe\"\"\"")
