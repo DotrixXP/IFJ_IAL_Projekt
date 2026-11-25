@@ -47,11 +47,11 @@ char* gen_read_int_caller(char* return_var) {
       "CALL readInt\n"
       "POPS %s\n";
 
-  size_t size = strlen(format) - 3 * 2 + strlen(return_var) * 3 + 1;
+  size_t size = strlen(format) - 2 + strlen(return_var) + 1;
   char* result = malloc(size);
   if (result == NULL) return NULL;
 
-  snprintf(result, size, format, return_var, return_var, return_var);
+  snprintf(result, size, format, return_var);
   return result;
 }
 
@@ -81,11 +81,11 @@ char* gen_read_double_caller(char* return_var) {
       "CALL readDouble\n"
       "POPS %s\n";
 
-  size_t size = strlen(format) - 3 * 2 + strlen(return_var) * 3 + 1;
+  size_t size = strlen(format) - 2 + strlen(return_var) + 1;
   char* result = malloc(size);
   if (result == NULL) return NULL;
 
-  snprintf(result, size, format, return_var, return_var, return_var);
+  snprintf(result, size, format, return_var);
   return result;
 }
 
@@ -99,6 +99,77 @@ char* gen_read_double(void) {
       "JUMPIFNEQ readDouble_end LF@result nil@nil\n"
       "MOVE LF@result float@0x0p+0\n"
       "LABEL readDouble_end\n"
+      "PUSHS LF@result\n"
+      "POPFRAME\n"
+      "RETURN\n";
+  char* result = malloc(strlen(instructions) + 1);
+  if (result == NULL) return NULL;
+  strcpy(result, instructions);
+  return result;
+}
+
+char* gen_read_bool_caller(char* return_var) {
+  if (return_var == NULL) return NULL;
+
+  const char* format =
+      "CALL readBool\n"
+      "POPS %s\n";
+
+  size_t size = strlen(format) - 2 + strlen(return_var) + 1;
+  char* result = malloc(size);
+  if (result == NULL) return NULL;
+
+  snprintf(result, size, format, return_var);
+  return result;
+}
+
+char* gen_read_bool(void) {
+  const char* instructions =
+      "LABEL readBool\n"
+      "CREATEFRAME\n"
+      "PUSHFRAME\n"
+      "DEFVAR LF@result\n"
+      "READ LF@result bool\n"
+      "JUMPIFNEQ readBool_end LF@result nil@nil\n"
+      "MOVE LF@result bool@false\n"
+      "LABEL readBool_end\n"
+      "PUSHS LF@result\n"
+      "POPFRAME\n"
+      "RETURN\n";
+  char* result = malloc(strlen(instructions) + 1);
+  if (result == NULL) return NULL;
+  strcpy(result, instructions);
+  return result;
+}
+
+char* gen_bool_to_str_caller(char* var_with_bool, char* return_var){
+  if (return_var == NULL || var_with_bool == NULL) return NULL;
+
+  const char* format =
+      "PUSHS %s\n"
+      "CALL toStr_Bool\n"
+      "POPS %s\n";
+  size_t size = strlen(format) - 2*2 + strlen(var_with_bool) + strlen(return_var) + 1;
+  char* result = malloc(size);
+  if (result == NULL) return NULL;
+  snprintf(result, size, format, var_with_bool, return_var);
+  return result;
+}
+
+char* gen_bool_to_str(void) {
+  const char* instructions =
+      "LABEL toStr_Bool\n"
+      "CREATEFRAME\n"
+      "PUSHFRAME\n"
+      "DEFVAR LF@bool\n"
+      "POPS LF@bool\n"
+      "DEFVAR LF@result\n"
+      "JUMPIFEQ toStr_Bool_true LF@bool bool@true\n"
+      "MOVE LF@result string@false\n"
+      "JUMP toStr_Bool_end\n"
+      "LABEL toStr_Bool_true\n"
+      "MOVE LF@result string@true\n"
+      "LABEL toStr_Bool_end\n"
       "PUSHS LF@result\n"
       "POPFRAME\n"
       "RETURN\n";
