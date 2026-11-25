@@ -39,7 +39,7 @@ typedef enum {
  * @brief Converts a token description into tokens. Words are separated by
  * spaces: EOL INDENT DEDENT EOF ERROR, keywords (import def val var if then
  * else while do return Int Double String Unit Boolean true false @main),
- * operators and punctuation (= + - * / ! && || == != < <= > >= ( ) : , ; .),
+ * operators and punctuation (= + - * / ! && || == != < <= > >= ( ) : , ; . _),
  * numbers (with '.' or
  * 'e' a Double literal, otherwise Int), "quoted text" (String literal, may
  * contain spaces) and anything else is an identifier. Positions: line starts

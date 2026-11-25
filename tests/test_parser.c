@@ -348,6 +348,8 @@ UTEST(parser_prog, invalid_prolog) {
   PROGRAM_SYNTAX_ERROR("import ifj26 . ifj26 EOL",
                        "Syntactic error: 1:4: Expected '*', got identifier "
                        "ifj26\n");
+  PROGRAM_SYNTAX_ERROR("import ifj26 . _ EOL",
+                       "Syntactic error: 1:4: Expected '*', got '_' \n");
   PROGRAM_SYNTAX_ERROR("import ifj26 . * def f ( ) = 1 EOL",
                        "Syntactic error: 1:5: Expected end of line, got 'def' "
                        "\n");

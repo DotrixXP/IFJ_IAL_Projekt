@@ -65,6 +65,7 @@ static const Word WORDS[] = {
     {"(", TOKEN_LPAREN},        {")", TOKEN_RPAREN},
     {":", TOKEN_COLON},         {",", TOKEN_COMMA},
     {";", TOKEN_SEMICOLON},     {".", TOKEN_DOT},
+    {"_", TOKEN_UNDERSCORE},
 };
 
 /** @brief Copies length characters of text into a new malloc'd string. */
