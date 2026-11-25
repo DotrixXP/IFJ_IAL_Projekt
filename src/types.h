@@ -75,6 +75,7 @@ typedef enum {
   TOKEN_COMMA,
   TOKEN_SEMICOLON,
   TOKEN_DOT,
+  TOKEN_UNDERSCORE,
 } TokenType;
 
 /**

@@ -45,7 +45,6 @@ typedef enum {
   STATE_GREATER,
   STATE_STRING_ESCAPE,
   STATE_AFTER_MULTILINE_COMMENT,
-
 } ScannerState;
 
 static size_t current_line = 1;
@@ -551,8 +550,7 @@ Token get_next_token(void) {
         unget_character(character);
         if (strcmp(token_buffer.data, "_") == 0) {
           string_free(&token_buffer);
-          error_exit(ERR_LEX,
-                     "Invalid identifier: '_' is not allowed as an identifier");
+          return create_token(TOKEN_UNDERSCORE, current_line, current_horizontal_pos);
         }
         TokenType type = keyword_token(token_buffer.data);
         Token token = create_token(type, current_line, current_horizontal_pos);

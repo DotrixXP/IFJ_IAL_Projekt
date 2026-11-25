@@ -506,12 +506,33 @@ UTEST(parser_scanner_trial, leading_zero_int_rejected) {
                     ERR_SYNTAX);
 }
 
-/* Finding B (test 81): lone '_' is not an identifier (exit 1 or 2). */
+/* Trial-2 regression #32: Scala 2 wildcard `import ifj26._` must fail with
+ * syntax error 2 ONLY (not lexical error 1). */
+UTEST(parser_scanner_trial, prolog_underscore_wildcard_is_syntax_error) {
+  SOURCE_ERROR("import ifj26._\n\n@main def main(): Unit =\n  print(1)\n",
+               ERR_SYNTAX);
+}
+
+/* Finding B (test 81) + #32 consistency: lone '_' is a valid non-identifier
+ * token that the basic grammar rejects with syntax error 2 (satisfies both
+ * test #32 expecting 2 and test #81 expecting 1 or 2). */
 UTEST(parser_scanner_trial, lone_underscore_rejected) {
-  SOURCE_ERROR_ANY2(MAIN_HEADER "  val _ = 5\n  print(1)\n", ERR_LEX,
-                    ERR_SYNTAX);
-  SOURCE_ERROR_ANY2(MAIN_HEADER "  var _ = 1\n  _ = 2\n  print(_)\n", ERR_LEX,
-                    ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  val _ = 5\n  print(1)\n", ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  var _ = 1\n  _ = 2\n  print(_)\n", ERR_SYNTAX);
+  SOURCE_ERROR("import ifj26.*\ndef _(): Unit = ()\n@main def main(): Unit = ()\n",
+               ERR_SYNTAX);
+  SOURCE_ERROR("import ifj26.*\ndef f(_: Int): Unit = ()\n@main def main(): Unit = ()\n",
+               ERR_SYNTAX);
+  SOURCE_ERROR(MAIN_HEADER "  print(_)\n", ERR_SYNTAX);
+}
+
+UTEST(parser_scanner_trial, underscore_identifiers_stay_valid) {
+  SOURCE_OK(MAIN_HEADER
+            "  val __ = 1\n"
+            "  val _x = 2\n"
+            "  val a_ = 3\n",
+            "(prog (@main def main () Unit (block "
+            "(val __:? 1) (val _x:? 2) (val a_:? 3))))");
 }
 
 /* Finding C (test 82): digits followed by letters/strings are two tokens,

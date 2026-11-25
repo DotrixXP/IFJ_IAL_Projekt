@@ -142,6 +142,8 @@ const char* token_type_to_str(TokenType type) {
       return "'||'";
     case TOKEN_NOT:
       return "'!'";
+    case TOKEN_UNDERSCORE:
+      return "'_'";
   }
   return "unknown token";  // value outside the enum
 }

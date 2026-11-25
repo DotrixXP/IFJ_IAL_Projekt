@@ -127,14 +127,16 @@ UTEST(parser_helpers, token_type_to_str_names_every_token) {
       {TOKEN_LPAREN, "'('"},            {TOKEN_RPAREN, "')'"},
       {TOKEN_COLON, "':'"},             {TOKEN_COMMA, "','"},
       {TOKEN_SEMICOLON, "';'"},         {TOKEN_DOT, "'.'"},
+      {TOKEN_UNDERSCORE, "'_'"},
   };
   size_t count = sizeof(NAMES) / sizeof(NAMES[0]);
-  // Every token type is listed (TOKEN_DOT is the last one).
-  EXPECT_EQ((size_t)TOKEN_DOT + 1, count);
+  // Every token type is listed (TOKEN_UNDERSCORE is the last one).
+  EXPECT_EQ((size_t)TOKEN_UNDERSCORE + 1, count);
   for (size_t i = 0; i < count; i++) {
     EXPECT_STREQ(NAMES[i].name, token_type_to_str(NAMES[i].type));
   }
-  EXPECT_STREQ("unknown token", token_type_to_str((TokenType)(TOKEN_DOT + 1)));
+  EXPECT_STREQ("unknown token",
+               token_type_to_str((TokenType)(TOKEN_UNDERSCORE + 1)));
 }
 
 /** @brief malloc'd copy of text (test helper). */

@@ -334,10 +334,42 @@ static void check_leading_zero_not_merged(int* utest_result,
   EXPECT_TRUE(code == ERR_LEX || code == CHECKS_PASSED);
 }
 
-/* Trial-submission finding B: a lone '_' must never become TOKEN_IDENTIFIER.
- * Either ERR_LEX (1) or a distinct non-identifier token is valid. */
-static void check_lone_underscore_not_identifier(int* utest_result,
-                                                 const char* source) {
+/* Trial-submission finding B + trial-2 regression #32:
+ * Spec 1.1: lone '_' is not an identifier, but it IS a valid token (used in
+ * extensions, and required by test #32 `import ifj26._` to fail syntactically
+ * with exit 2 rather than lexically with exit 1).
+ * Verify that lone '_' does not trigger ERR_LEX, does not produce
+ * TOKEN_IDENTIFIER or any pre-existing token type, produces one consistent
+ * token type across occurrences, and leaves surrounding tokens intact. */
+static bool is_preexisting_non_underscore_token(TokenType type) {
+  static const TokenType existing[] = {
+      TOKEN_EOF,        TOKEN_EOL,        TOKEN_INDENT,    TOKEN_DEDENT,
+      TOKEN_ERROR,      TOKEN_LIT_INT,    TOKEN_LIT_DOUBLE, TOKEN_LIT_STRING,
+      TOKEN_IDENTIFIER, TOKEN_AT_MAIN,    TOKEN_KW_DEF,    TOKEN_KW_VAL,
+      TOKEN_KW_VAR,     TOKEN_KW_IF,      TOKEN_KW_THEN,   TOKEN_KW_ELSE,
+      TOKEN_KW_WHILE,   TOKEN_KW_DO,      TOKEN_KW_RETURN, TOKEN_KW_IMPORT,
+      TOKEN_KW_INT,     TOKEN_KW_DOUBLE,  TOKEN_KW_STRING, TOKEN_KW_UNIT,
+      TOKEN_KW_BOOLEAN, TOKEN_KW_TRUE,    TOKEN_KW_FALSE,  TOKEN_ASSIGN,
+      TOKEN_PLUS,       TOKEN_MINUS,      TOKEN_MULTIPLY,  TOKEN_DIVIDE,
+      TOKEN_NOT,        TOKEN_AND,        TOKEN_OR,        TOKEN_EQ,
+      TOKEN_NEQ,        TOKEN_LT,         TOKEN_LTE,       TOKEN_GT,
+      TOKEN_GTE,        TOKEN_LPAREN,     TOKEN_RPAREN,    TOKEN_COLON,
+      TOKEN_COMMA,      TOKEN_SEMICOLON,  TOKEN_DOT,
+  };
+  for (size_t i = 0; i < COUNT(existing); ++i) {
+    if (type == existing[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void check_lone_underscore_token(int* utest_result, const char* source,
+                                        const ExpectedToken* before,
+                                        size_t before_count,
+                                        const ExpectedToken* after,
+                                        size_t after_count,
+                                        bool expect_second_underscore) {
   enum { ASSERTION_FAILED = 254, SETUP_FAILED = 253, CHECKS_PASSED = 252,
          TIMEOUT_SECONDS = 2 };
   FILE* input = tmpfile();
@@ -363,14 +395,43 @@ static void check_lone_underscore_not_identifier(int* utest_result,
     alarm(TIMEOUT_SECONDS);
 
     int child_result = UTEST_TEST_PASSED;
-    Token token = get_next_token();
-    if (token.type == TOKEN_IDENTIFIER || token.type == TOKEN_EOF ||
-        token.type == TOKEN_EOL) {
-      fprintf(stderr, "Lone '_' produced forbidden token type %d\n",
-              (int)token.type);
+    for (size_t i = 0; i < before_count; ++i) {
+      Token actual = get_next_token();
+      if (actual.type != before[i].type ||
+          (actual.type == TOKEN_IDENTIFIER &&
+           (actual.value.str_value == NULL ||
+            strcmp(actual.value.str_value, before[i].value.str_value) != 0))) {
+        fprintf(stderr, "Prefix token %zu mismatch in '%s': expected %d, got %d\n",
+                i, source, (int)before[i].type, (int)actual.type);
+        child_result = UTEST_TEST_FAILURE;
+      }
+      release_token(actual);
+    }
+
+    Token underscore = get_next_token();
+    if (is_preexisting_non_underscore_token(underscore.type)) {
+      fprintf(stderr,
+              "Lone '_' in '%s' produced forbidden/existing token type %d\n",
+              source, (int)underscore.type);
       child_result = UTEST_TEST_FAILURE;
     }
-    release_token(token);
+    TokenType underscore_type = underscore.type;
+    release_token(underscore);
+
+    if (expect_second_underscore) {
+      Token second = get_next_token();
+      if (second.type != underscore_type) {
+        fprintf(stderr,
+                "Second lone '_' in '%s' produced type %d, expected %d\n",
+                source, (int)second.type, (int)underscore_type);
+        child_result = UTEST_TEST_FAILURE;
+      }
+      release_token(second);
+    }
+
+    if (child_result == UTEST_TEST_PASSED) {
+      check_tokens(&child_result, after, after_count);
+    }
     scanner_free_function_list();
     scanner_free_stack();
     fflush(NULL);
@@ -394,10 +455,10 @@ static void check_lone_underscore_not_identifier(int* utest_result,
   ASSERT_EQ(child, waited);
   ASSERT_TRUE(WIFEXITED(status));
   int code = WEXITSTATUS(status);
-  if (code != ERR_LEX && code != CHECKS_PASSED) {
+  if (code != CHECKS_PASSED) {
     fprintf(stderr, "%sScanner child exit status: %d\n", output, code);
   }
-  EXPECT_TRUE(code == ERR_LEX || code == CHECKS_PASSED);
+  EXPECT_EQ(CHECKS_PASSED, code);
 }
 
 UTEST(scanner, suppresses_eol_inside_indented_parentheses) {
@@ -1339,15 +1400,27 @@ UTEST(scanner_trial, zero_alone_and_zero_based_doubles_stay_valid) {
              D(0.005), K(EOL));
 }
 
-/* --- Finding B: lone '_' is not an identifier (test 81) --- */
-UTEST(scanner_trial, lone_underscore_is_not_an_identifier) {
-  const char* sources[] = {"_", "_\n", "_ = 5"};
-  for (size_t i = 0; i < COUNT(sources); ++i) {
-    check_lone_underscore_not_identifier(utest_result, sources[i]);
-    if (*utest_result != UTEST_TEST_PASSED) {
-      return;
-    }
-  }
+/* --- Finding B (test 81) + trial-2 regression #32: lone '_' is its own token --- */
+UTEST(scanner_trial, lone_underscore_is_distinct_non_identifier_token) {
+  const ExpectedToken just_eol[] = {K(EOL)};
+  const ExpectedToken assign_five[] = {K(ASSIGN), I(5), K(EOL)};
+  const ExpectedToken import_prefix[] = {K(KW_IMPORT), ID("ifj26"), K(DOT)};
+
+  check_lone_underscore_token(utest_result, "_", NULL, 0, just_eol,
+                              COUNT(just_eol), false);
+  if (*utest_result != UTEST_TEST_PASSED) return;
+  check_lone_underscore_token(utest_result, "_\n", NULL, 0, just_eol,
+                              COUNT(just_eol), false);
+  if (*utest_result != UTEST_TEST_PASSED) return;
+  check_lone_underscore_token(utest_result, "_ = 5", NULL, 0, assign_five,
+                              COUNT(assign_five), false);
+  if (*utest_result != UTEST_TEST_PASSED) return;
+  check_lone_underscore_token(utest_result, "import ifj26._\n", import_prefix,
+                              COUNT(import_prefix), just_eol, COUNT(just_eol),
+                              false);
+  if (*utest_result != UTEST_TEST_PASSED) return;
+  check_lone_underscore_token(utest_result, "_ _", NULL, 0, just_eol,
+                              COUNT(just_eol), true);
 }
 
 UTEST(scanner_trial, identifiers_containing_underscore_stay_valid) {

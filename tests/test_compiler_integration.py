@@ -100,6 +100,16 @@ def main() -> int:
             Case("lexical error", MAIN + b"  $\n", compiler_exit=1),
             Case("missing type", MAIN + b"  val x: = 1\n", compiler_exit=2),
             Case("undefined function", MAIN + b"  missing()\n", compiler_exit=3),
+            Case(
+                "prolog underscore wildcard is syntax error (#32)",
+                b"import ifj26._\n\n@main def main(): Unit =\n  print(1)\n",
+                compiler_exit=2,
+            ),
+            Case(
+                "lone underscore variable name is syntax error (#81)",
+                MAIN + b"  val _ = 5\n  print(1)\n",
+                compiler_exit=2,
+            ),
         ]
     )
 
