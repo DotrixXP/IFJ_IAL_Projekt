@@ -1,0 +1,156 @@
+\documentclass[11pt, oneside, a4paper]{article}
+\usepackage[czech, english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[text={17cm, 24cm}, left=2cm, top=3cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{array,booktabs,longtable}
+\usepackage{pdflscape}
+\usepackage{nicematrix}
+\usepackage{collcell}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+
+% Notation
+\newcommand{\T}[1]{\texttt{\textbf{#1}}}% terminal
+\newcommand{\nt}[1]{\ensuremath{\langle}\textit{#1}\ensuremath{\rangle}}% nonterminal
+\newcommand{\eps}{\ensuremath{\varepsilon}}
+\newcommand{\set}[1]{\ensuremath{\{}#1\ensuremath{\}}}% set of terminals
+
+\newcommand{\FirstExpr}{\T{id}, \T{int-lit}, \T{double-lit}, \T{string-lit}, \T{(}, \T{-}, \T{true}, \T{false}, \T{!}}% First(expr)
+\newcommand{\FirstStmtExpr}{\T{id}, \T{int-lit}, \T{double-lit}, \T{string-lit}, \T{(}, \T{true}, \T{false}}% FirstStmt(expr)
+\newcommand{\FollowExpr}{\T{EOL}, \T{;}, \T{then}, \T{do}, \T{,}, \T{)}}% Follow(expr)
+
+% LL grammar rules
+\newcounter{rule}
+\newcommand{\rul}[1]{\refstepcounter{rule}\label{r:#1}\therule.}
+\newcommand{\R}[1]{\ref{r:#1}}
+
+% number | left side | -> right side
+\newenvironment{grammar}
+  {\begin{longtable}{@{}r@{\quad}l@{\ $\rightarrow$\ }l@{}}
+   \toprule \# & & \\ \midrule \endhead}
+  {\bottomrule\end{longtable}}
+
+% LL table
+\newcolumntype{C}{>{\centering\arraybackslash}p{5mm}}
+\newcommand{\Th}[1]{\rotatebox{90}{\texttt{\textbf{#1}}\,}}
+
+% precedence analysis rules
+\newcounter{prule}
+\newcommand{\prul}[1]{\refstepcounter{prule}\label{p:#1}\theprule.}
+\newcommand{\PR}[1]{\ref{p:#1}}
+
+% precedence table
+\definecolor{precless}{HTML}{96DCF8}% <
+\definecolor{precgreater}{HTML}{E59EDD}% >
+\definecolor{precequal}{HTML}{ffed87}% =
+\newcommand{\PrecStrut}{\rule[-2.2mm]{0pt}{6.4mm}}
+\ExplSyntaxOn
+\tl_new:N \l__prec_cell_tl
+\NewDocumentCommand \PrecCell { m }
+  {
+    \tl_set:Nn \l__prec_cell_tl {#1}
+    \tl_remove_all:Nn \l__prec_cell_tl { \relax }
+    \tl_trim_spaces:N \l__prec_cell_tl
+    \str_case:Vn \l__prec_cell_tl
+      {
+        { < } { \cellcolor{precless} }
+        { > } { \cellcolor{precgreater} }
+        { = } { \cellcolor{precequal} }
+      }
+    \PrecStrut #1
+  }
+\ExplSyntaxOff
+\newcolumntype{P}{>{\collectcell\PrecCell}wc{6mm}<{\endcollectcell}}
+\newcolumntype{H}{>{\PrecStrut}c}
+
+\begin{document}
+\begin{titlepage}
+    \begin{center}
+        {\Huge
+        \textsc{Brno University of technology}\\}
+        {\huge\textsc{Faculty of Information Technology}\\}
+
+        \vspace{\stretch{0.382}}
+
+        \LARGE Documentation for the IFJ and IAL project\\
+        \Huge IFJ26 compiler\\
+        \smallskip
+        \LARGE Team xknopmi00\\
+        \LARGE Variant TRP-izp
+
+        \vspace{\stretch{0.618}}
+    \end{center}
+{\large
+        \noindent
+        \begin{tabular}[t]{@{}l l l l}
+            \textbf{Knop Michal} & xknopmi00 & 282030 & 25\,\%\\
+            Absolon Ondřej       & xabsolo00 & 282350 & 25\,\%\\
+            Pazdera Dominik      & xpazded00 & 281903 & 25\,\%\\
+            Staníček Matěj       & xstanim00 & 282121 & 25\,\%
+        \end{tabular}
+}
+\hfill
+{\large
+\begin{tabular}[t]{@{}l@{}}
+    Extensions:\\
+    FUNEXP\\
+    BOOLTHEN
+\end{tabular}}
+
+\bigskip
+\noindent
+\href{https://github.com/DotrixXP/IFJ_IAL_Projekt}{github.com/DotrixXP/IFJ\_IAL\_Projekt}    
+\hfill
+Brno, \today
+
+\end{titlepage}
+
+\tableofcontents
+
+\newpage
+\section{Distribution of work}
+\label{Distribution of work}
+
+\section{Collaboration}
+\label{Collaboration}
+
+\subsection{Code reviews and pull requests}
+\label{Code reviews and pull requests}
+
+\subsection{Testing}
+\label{Testing}
+
+\subsection{Code formatting}
+\label{Code formatting}
+
+\section{Architecture}
+\label{Architecture}
+
+\section{Lexical analyzer}
+\label{Lexical analyzer}
+
+\section{Syntax analysis}
+\label{Syntax analysis}
+
+\subsection{LL grammar}
+\label{LL grammar}
+
+\subsection{LL table}
+\label{LL table}
+
+\subsection{Precedence analysis}
+\label{Precedence analysis}
+
+\section{Modules}
+\label{Modules}
+
+\section{Use of AI}
+\label{Use of AI}
+
+\newpage
+Add bibtex bibliography with refs.bib
+
+\end{document}
