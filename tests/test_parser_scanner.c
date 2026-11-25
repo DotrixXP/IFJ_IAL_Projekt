@@ -10,11 +10,8 @@
 // Integration tests: IFJ26 source -> scanner -> parser -> AST.
 //
 // TODO(BOOLTHEN): these tests need to be updated after the scanner has
-// BOOLTHEN implemented (true, false, !, &&, ||). The parser already accepts
-// Boolean as a type, if without else and "else if", so
-// parser_scanner_errors.function_definition (Boolean parameter) and
-// parser_scanner_errors.if_and_while (missing else, else if) still expect the
-// old syntax errors and fail.
+// BOOLTHEN implemented (true, false, !, &&, ||). Boolean as a type, if without
+// else and "else if" need no scanner changes and are already tested here.
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -445,7 +442,9 @@ UTEST(parser_scanner_errors, function_definition) {
                ERR_SYNTAX);
   SOURCE_ERROR("import ifj26.*\ndef f(): Int\n  1\n", ERR_SYNTAX);
   SOURCE_ERROR("import ifj26.*\ndef f(a) = 1\n", ERR_SYNTAX);
-  SOURCE_ERROR("import ifj26.*\ndef f(a: Boolean) = 1\n", ERR_SYNTAX);
+  // Boolean is a type (BOOLTHEN), Integer is an undefined type.
+  SOURCE_OK("import ifj26.*\ndef f(a: Boolean) = 1\n",
+            "(prog (def f (a:Boolean) ? (block 1)))");
   SOURCE_ERROR("import ifj26.*\ndef f(a: Integer) = 1\n", ERR_SEMANTIC_UNDEF);
   SOURCE_ERROR("import ifj26.*\ndef f() = val x = 1\n", ERR_SYNTAX);
 }
@@ -462,14 +461,20 @@ UTEST(parser_scanner_errors, statements) {
 }
 
 UTEST(parser_scanner_errors, if_and_while) {
-  // else is mandatory and must be on its own line
-  SOURCE_ERROR(MAIN_HEADER "  if a then\n    x\n", ERR_SYNTAX);
-  SOURCE_ERROR(MAIN_HEADER "  if a then\n    x\n  y\n", ERR_SYNTAX);
+  // BOOLTHEN: else is optional and "else if" is allowed.
+  SOURCE_OK(MAIN_HEADER "  if a then\n    x\n",
+            "(prog (@main def main () Unit (block (if a (block x) "
+            "<null>))))");
+  SOURCE_OK(MAIN_HEADER "  if a then\n    x\n  y\n",
+            "(prog (@main def main () Unit (block (if a (block x) <null>) "
+            "y)))");
+  SOURCE_OK(MAIN_HEADER
+            "  if a then\n    x\n  else if b then\n    y\n  else\n    z\n",
+            "(prog (@main def main () Unit (block (if a (block x) (if b "
+            "(block y) (block z))))))");
+  // else body must start on a new line, then body too
   SOURCE_ERROR(MAIN_HEADER "  if a then\n    x\n  else y\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  if a then x\n  else\n    y\n", ERR_SYNTAX);
-  SOURCE_ERROR(MAIN_HEADER
-               "  if a then\n    x\n  else if b then\n    y\n  else\n    z\n",
-               ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  if a\n    x\n  else\n    y\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  while a\n    x\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  while a do\n  x\n", ERR_SYNTAX);
