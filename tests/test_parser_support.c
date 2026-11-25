@@ -54,8 +54,11 @@ static const Word WORDS[] = {
     {"Int", TOKEN_KW_INT},      {"Double", TOKEN_KW_DOUBLE},
     {"String", TOKEN_KW_STRING}, {"Unit", TOKEN_KW_UNIT},
     {"Boolean", TOKEN_KW_BOOLEAN}, {"=", TOKEN_ASSIGN},
+    {"true", TOKEN_KW_TRUE},    {"false", TOKEN_KW_FALSE},
     {"+", TOKEN_PLUS},          {"-", TOKEN_MINUS},
     {"*", TOKEN_MULTIPLY},      {"/", TOKEN_DIVIDE},
+    {"!", TOKEN_NOT},           {"&&", TOKEN_AND},
+    {"||", TOKEN_OR},
     {"==", TOKEN_EQ},           {"!=", TOKEN_NEQ},
     {"<", TOKEN_LT},            {"<=", TOKEN_LTE},
     {">", TOKEN_GT},            {">=", TOKEN_GTE},
@@ -217,6 +220,12 @@ static const char* operator_text(TokenType type) {
       return ">";
     case TOKEN_GTE:
       return ">=";
+    case TOKEN_NOT:
+      return "!";
+    case TOKEN_AND:
+      return "&&";
+    case TOKEN_OR:
+      return "||";
     default:
       return "?op";
   }
@@ -260,6 +269,10 @@ static void write_node(Writer* writer, const AstNode* node) {
           break;
         case TYPE_UNIT:
           put(writer, "()");
+          break;
+        case TYPE_BOOL:
+          put(writer, "%s",
+              node->data.Literal.value.bool_value ? "true" : "false");
           break;
         default:
           put(writer, "<literal %d>", (int)node->data_type);

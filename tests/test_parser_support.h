@@ -38,8 +38,9 @@ typedef enum {
 /**
  * @brief Converts a token description into tokens. Words are separated by
  * spaces: EOL INDENT DEDENT EOF ERROR, keywords (import def val var if then
- * else while do return Int Double String Unit Boolean @main), operators and
- * punctuation (= + - * / == != < <= > >= ( ) : , ; .), numbers (with '.' or
+ * else while do return Int Double String Unit Boolean true false @main),
+ * operators and punctuation (= + - * / ! && || == != < <= > >= ( ) : , ; .),
+ * numbers (with '.' or
  * 'e' a Double literal, otherwise Int), "quoted text" (String literal, may
  * contain spaces) and anything else is an identifier. Positions: line starts
  * at 1 and grows after EOL, column is the 1-based word index in its line.
@@ -61,7 +62,8 @@ void inject_tokens(const char* text);
  * (prog F...), ([@main ]def NAME (P...) TYPE BODY), name:Type for params,
  * (block S...), (var|val NAME:TYPE EXPR), (= NAME EXPR), (return [EXPR]),
  * (if C THEN ELSE), (while C BODY), (call NAME A...), (OP L R), (neg X),
- * literals 1, 2.5d, "text", (), identifiers by name, unknown type as ?.
+ * literals 1, 2.5d, "text", (), true, false, identifiers by name, unknown
+ * type as ?, a missing node (if without else) as <null>.
  */
 void ast_to_text(const AstNode* node, char* buffer, size_t size);
 

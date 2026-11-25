@@ -8,6 +8,13 @@
 // that is not yet in grammar, is that newlines and lone comma is handled by
 // scanner and not parser."
 // Integration tests: IFJ26 source -> scanner -> parser -> AST.
+//
+// TODO(BOOLTHEN): these tests need to be updated after the scanner has
+// BOOLTHEN implemented (true, false, !, &&, ||). The parser already accepts
+// Boolean as a type, if without else and "else if", so
+// parser_scanner_errors.function_definition (Boolean parameter) and
+// parser_scanner_errors.if_and_while (missing else, else if) still expect the
+// old syntax errors and fail.
 
 #define _POSIX_C_SOURCE 200809L
 

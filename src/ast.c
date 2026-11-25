@@ -58,6 +58,10 @@ AstNode* ast_create_literal(Ast* ast, const Token* token, DataType data_type) {
       if (!node->data.Literal.value.str_value) return NULL;
       break;
 
+    case TYPE_BOOL:
+      node->data.Literal.value.bool_value = (token->type == TOKEN_KW_TRUE);
+      break;
+
     default:
       break;
   }

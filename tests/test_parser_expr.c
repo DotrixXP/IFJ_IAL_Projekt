@@ -403,10 +403,12 @@ UTEST(parser_expr_errors, invalid_call_arguments) {
   EXPR_SYNTAX_ERROR_WITH("f ( a b ) EOL", BAD_ORDER);
   EXPR_SYNTAX_ERROR("f ( , ) EOL",
                     "Syntactic error: 1:3: Expected identifier or '(' or ')' "
-                    "or literal or '-', got ',' \n");
+                    "or literal or '-' or '!' or 'true' or 'false', got ',' "
+                    "\n");
   EXPR_SYNTAX_ERROR("f ( a , , ) EOL",
                     "Syntactic error: 1:5: Expected identifier or '(' or ')' "
-                    "or literal or '-', got ',' \n");
+                    "or literal or '-' or '!' or 'true' or 'false', got ',' "
+                    "\n");
   EXPR_SYNTAX_ERROR("f ( a then",
                     "Syntactic error: 1:4: Expected ',' or ')', got 'then' \n");
   EXPR_SYNTAX_ERROR("f ( a EOL",

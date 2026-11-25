@@ -965,6 +965,23 @@ UTEST_F(ast_nodes, unit_literal_needs_no_payload) {
   check_node(utest_result, node, AST_NODE_LITERAL, TYPE_UNIT, 8, 5);
 }
 
+/* BOOLTHEN: the value comes from the token type, the token has no payload. */
+UTEST_F(ast_nodes, bool_literal_takes_value_from_token_type) {
+  Token true_token = plain_token(TOKEN_KW_TRUE, 4, 7);
+  Token false_token = plain_token(TOKEN_KW_FALSE, 5, 2);
+  AstNode* true_node =
+      ast_create_literal(&utest_fixture->tree, &true_token, TYPE_BOOL);
+  AstNode* false_node =
+      ast_create_literal(&utest_fixture->tree, &false_token, TYPE_BOOL);
+
+  ASSERT_NE(NULL, true_node);
+  ASSERT_NE(NULL, false_node);
+  check_node(utest_result, true_node, AST_NODE_LITERAL, TYPE_BOOL, 4, 7);
+  check_node(utest_result, false_node, AST_NODE_LITERAL, TYPE_BOOL, 5, 2);
+  EXPECT_TRUE(true_node->data.Literal.value.bool_value);
+  EXPECT_FALSE(false_node->data.Literal.value.bool_value);
+}
+
 UTEST_F(ast_nodes, identifier_keeps_name_type_and_position) {
   Token token = text_token(TOKEN_IDENTIFIER, "factorialIterative", 31, 23);
   AstNode* node =
