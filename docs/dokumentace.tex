@@ -333,6 +333,7 @@ If the next token is \T{=} rule \R{assignment} is used, otherwise it's treated a
 \centering
 \caption{Precedence table}
 \label{tab:prec}
+\setlength{\tabcolsep}{2pt}% 18 columns fit the text width only with narrow cell padding
 \begin{NiceTabular}{H*{18}{P}}[hvlines]
        & \T{!} & \T{-t} & \T{*}  & \T{/}  & \T{+}  & \T{-}  & \T{<}  & \T{<=} & \T{>}  & \T{>=} & \T{==} & \T{!=} & \T{\&\&} & \T{||} & \T{(}  & \T{)}  & \T{i}  & \T{\$} \\
 \T{!}    & < & < & > & > & > & > & > & > & > & > & > & > & > & > & < & > & < & > \\
