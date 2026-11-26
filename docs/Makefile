@@ -1,7 +1,8 @@
 DOC = dokumentace
 suff = dvi log blg bbl toc aux tmp out vrb synctex.gz fls fdb_latexmk
 
-.PHONY: clean clean-all
+# the PDF is phony too, so it is rebuilt on every make, even when it looks up to date
+.PHONY: $(DOC).pdf clean clean-all
 
 $(DOC).pdf: $(DOC).tex
 	pdflatex $(DOC)
