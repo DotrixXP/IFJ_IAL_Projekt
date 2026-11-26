@@ -58,12 +58,12 @@
 
 /* parse_type reports an identifier in place of a type as an undefined type
  * (exit 3); `position` is "line:column", `name` the identifier. */
-#define PROGRAM_UNDEFINED_TYPE(tokens, position, name)                     \
-  EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0),           \
-                     ERR_SEMANTIC_UNDEF,                                   \
-                     "Semantic error (undefined): " position               \
-                     ": Expected 'Int' or 'Double' or 'String' or 'Unit', " \
-                     "got identifier " name "\n")
+#define PROGRAM_UNDEFINED_TYPE(tokens, position, name)                      \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0),            \
+                     ERR_SEMANTIC_UNDEF,                                    \
+                     "Semantic error (undefined): " position                \
+                     ": Expected 'Int' or 'Double' or 'String' or 'Unit' "  \
+                     "or 'Boolean', got identifier " name "\n")
 
 #define CALL_OK(tokens, expected) \
   EXPECT_CHILD_OK(run_tokens(PARSE_CALL, tokens, NULL, 0), expected)
@@ -458,7 +458,7 @@ UTEST(parser_functions, invalid_header) {
                        "\n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) : = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got '=' \n");
+                       "'String' or 'Unit' or 'Boolean', got '=' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def def ( ) = 1 EOL",
                             "Expected identifier, got 'def'");
 }
@@ -544,7 +544,7 @@ UTEST(parser_params, invalid_parameters) {
                        "Syntactic error: 2:5: Expected ':', got ')' \n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : ) = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got ')' \n");
+                       "'String' or 'Unit' or 'Boolean', got ')' \n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : Int b : Int ) = 1 EOL",
                        "Syntactic error: 2:7: Expected ',' or ')', got "
                        "identifier b\n");
@@ -560,7 +560,7 @@ UTEST(parser_params, invalid_types) {
   // an undefined type (exit 3). Boolean is a type (BOOLTHEN).
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : true ) = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got 'true' \n");
+                       "'String' or 'Unit' or 'Boolean', got 'true' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) : def = 1 EOL", "got 'def'");
   PROGRAM_UNDEFINED_TYPE(PROLOG "def f ( a : Integer ) = 1 EOL", "2:6",
                          "Integer");

@@ -45,6 +45,7 @@ UTEST_F(semantic, registers_builtin_signatures_in_global_scope) {
       {"readLine", TYPE_STRING, 0, {0}},
       {"readInt", TYPE_INT, 0, {0}},
       {"readDouble", TYPE_DOUBLE, 0, {0}},
+      {"readBoolean", TYPE_BOOL, 0, {0}},
       {"toStr", TYPE_STRING, 1, {TYPE_ANY}},
       {"toInt", TYPE_INT, 1, {TYPE_DOUBLE}},
       {"strLength", TYPE_INT, 1, {TYPE_STRING}},
@@ -56,7 +57,7 @@ UTEST_F(semantic, registers_builtin_signatures_in_global_scope) {
   Ast ast = {0};
   semantic_analyze(&ast, table);
 
-  EXPECT_EQ((size_t)10, table->global_table->size);
+  EXPECT_EQ((size_t)11, table->global_table->size);
   EXPECT_EQ((size_t)0, table->scopes->top);
   for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
     FunctionSymbol function;
@@ -225,7 +226,7 @@ UTEST_F(semantic_functions, registers_ast_signatures_and_preserves_parameter_ord
 
   semantic_analyze(ast, utest_fixture->table);
 
-  EXPECT_EQ((size_t)13, utest_fixture->table->global_table->size);
+  EXPECT_EQ((size_t)14, utest_fixture->table->global_table->size);
   EXPECT_EQ((size_t)0, utest_fixture->table->scopes->top);
   FunctionSymbol function;
   ASSERT_TRUE(symtable_query_function(utest_fixture->table,
@@ -279,7 +280,7 @@ UTEST_F(semantic_functions, skips_non_function_nodes_and_continues_registration)
 
   semantic_analyze(&utest_fixture->ast, utest_fixture->table);
 
-  EXPECT_EQ((size_t)11, utest_fixture->table->global_table->size);
+  EXPECT_EQ((size_t)12, utest_fixture->table->global_table->size);
   FunctionSymbol result;
   ASSERT_TRUE(symtable_query_function(utest_fixture->table,
                                              "test_visible", &result));
@@ -410,8 +411,6 @@ UTEST_F(semantic_functions, table_growth_failure_reports_internal_error) {
   semantic_analyze(&empty_ast, utest_fixture->table);
   int sentinel = 42;
   ASSERT_TRUE(ht_insert(utest_fixture->table->global_table, "sentinel_a",
-                         &sentinel));
-  ASSERT_TRUE(ht_insert(utest_fixture->table->global_table, "sentinel_b",
                          &sentinel));
   AstNode function = {.type = AST_NODE_FUNC_DEF,
                       .data.FuncDef = {.name = "test_growth"}};

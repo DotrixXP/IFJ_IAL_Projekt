@@ -475,7 +475,8 @@ static DataType parse_type(Parser* parser) {
       }
       char buff[512];
       snprintf(buff, sizeof(buff),
-               "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit', "
+               "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit' or "
+               "'Boolean', "
                "got %s %s",
                (unsigned long)parser->current.line,
                (unsigned long)parser->current.horizontal_pos,
@@ -483,7 +484,7 @@ static DataType parse_type(Parser* parser) {
       error_exit(ERR_SEMANTIC_UNDEF, buff);
     }
     default:  // error 2
-      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit'");
+      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit' or 'Boolean'");
   }
 }
 

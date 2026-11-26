@@ -43,6 +43,12 @@ static bool register_builtin_functions(SymTable* symtable) {
        .has_explicit_return_type = true,
        .recursive_state = FUNCTION_VISITED},
 
+      {.return_type = TYPE_BOOL,
+       .name = "readBoolean",
+       .normalized_name = "func$readBoolean",
+       .has_explicit_return_type = true,
+       .recursive_state = FUNCTION_VISITED},
+
       {.return_type = TYPE_STRING,
        .name = "toStr",
        .normalized_name = "func$toStr",
@@ -101,7 +107,7 @@ static bool register_builtin_functions(SymTable* symtable) {
 }
 
 static FunctionSymbol* get_check_function_from_symtable(SymTable* symtable,
-                                               const char* name) {
+                                                        const char* name) {
   char* key = make_func_codegen_name(name);
   if (!key) {
     error_exit(ERR_COMPILER_INTERNAL, "Failed to create function lookup key");
@@ -246,15 +252,6 @@ static bool analyze_block_doesnt_contain_boolean(const Ast* ast,
     if (!analyze_tree(ast, symtable, node, func_ctx)) {
       return false;
     }
-
-    // TODO: BOOLTHEN
-    if (node && node->data_type == TYPE_BOOL) {
-      error_handler(
-          (Error){.code = ERR_SEMANTIC_TYPES,
-                  .msg = {.is_dynamic = false,
-                          .text.constant =
-                              "Boolean value cannot be used as a statement"}});
-    }
   }
   return true;
 }
@@ -304,6 +301,11 @@ static bool block_is_last_unit(const AstNode* node) {
     return true;
   }
 
+  if (node->type == AST_NODE_IF) {
+    return block_is_last_unit(node->data.IfStmt.if_branch) &&
+           block_is_last_unit(node->data.IfStmt.else_branch);
+  }
+
   if (node->type != AST_NODE_BLOCK) {
     return false;
   }
@@ -328,6 +330,10 @@ static bool block_is_last_unit(const AstNode* node) {
 static bool block_every_branches_have_return(const AstNode* node) {
   if (!node) {
     return false;
+  }
+  if (node->type == AST_NODE_IF) {
+    return block_every_branches_have_return(node->data.IfStmt.if_branch) &&
+           block_every_branches_have_return(node->data.IfStmt.else_branch);
   }
 
   if (node->type != AST_NODE_BLOCK || !node->data.Block.branch_list.last) {
@@ -380,16 +386,6 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
         return false;
       }
 
-      // TODO: BOOLTHEN
-      if (node->data.VarDecl.assign_branch->data_type == TYPE_BOOL) {
-        error_handler((Error){
-            .code = ERR_SEMANTIC_TYPES,
-            .msg = {.is_dynamic = false,
-                    .text.constant =
-                        "Variable declaration cannot be assigned a boolean "
-                        "value"}});
-      }
-
       if (node->data_type == TYPE_UNKNOWN) {
         node->data_type = node->data.VarDecl.assign_branch->data_type;
       } else if (node->data_type !=
@@ -425,13 +421,24 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
       }
 
       node->data_type = node->data.UnaryOp.op_node->data_type;
-      if (node->data_type != TYPE_INT && node->data_type != TYPE_DOUBLE) {
-        error_handler(
-            (Error){.code = ERR_SEMANTIC_TYPES,
-                    .msg = {.is_dynamic = false,
-                            .text.constant =
-                                "Unary operator can only be applied to int or "
-                                "double types"}});
+      if (node->data.UnaryOp.op == TOKEN_NOT) {
+        if (node->data_type != TYPE_BOOL) {
+          error_handler((Error){
+              .code = ERR_SEMANTIC_TYPES,
+              .msg = {.is_dynamic = false,
+                      .text.constant =
+                          "Unary operator '!' can only be applied to bool "
+                          "types"}});
+        }
+      } else {
+        if (node->data_type != TYPE_INT && node->data_type != TYPE_DOUBLE) {
+          error_handler((Error){
+              .code = ERR_SEMANTIC_TYPES,
+              .msg = {.is_dynamic = false,
+                      .text.constant =
+                          "Unary operator can only be applied to int or "
+                          "double types"}});
+        }
       }
       return true;
     case AST_NODE_BINARY_OP: {
@@ -493,15 +500,26 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
         case TOKEN_EQ:
         case TOKEN_NEQ:
           if (is_numeric_operation ||
-              (left_type == right_type && left_type != TYPE_UNKNOWN &&
-               left_type != TYPE_BOOL)) {
+              (left_type == right_type && left_type != TYPE_UNKNOWN)) {
+            node->data_type = TYPE_BOOL;
+          } else {
+            error_handler((Error){
+                .code = ERR_SEMANTIC_TYPES,
+                .msg = {.is_dynamic = false,
+                        .text.constant = "Invalid comparison operand types"}});
+          }
+          break;
+        case TOKEN_AND:
+        case TOKEN_OR:
+          if (left_type == TYPE_BOOL && right_type == TYPE_BOOL) {
             node->data_type = TYPE_BOOL;
           } else {
             error_handler((Error){
                 .code = ERR_SEMANTIC_TYPES,
                 .msg = {.is_dynamic = false,
                         .text.constant =
-                            "Invalid comparison operand types"}});
+                            "Logical operators can only be applied to bool "
+                            "types"}});
           }
           break;
         default:
@@ -535,15 +553,6 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
       if (!analyze_tree(ast, symtable, node->data.Assignment.right_expr,
                         func_ctx)) {
         return false;
-      }
-
-      // TODO: BOOLTHEN
-      if (node->data.Assignment.right_expr->data_type == TYPE_BOOL) {
-        error_handler((Error){
-            .code = ERR_SEMANTIC_TYPES,
-            .msg = {.is_dynamic = false,
-                    .text.constant =
-                        "Assignment cannot be assigned a boolean value"}});
       }
 
       if (!are_types_compatible(symbol->type,
@@ -668,15 +677,6 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
       } else {
         DataType last_data_type = get_node_type(last_branch_node);
 
-        // TODO: BOOLTHEN
-        if (last_data_type == TYPE_BOOL) {
-          error_handler((Error){
-              .code = ERR_SEMANTIC_TYPES,
-              .msg = {.is_dynamic = false,
-                      .text.constant = "Function cannot return a boolean "
-                                       "value"}});
-        }
-
         if (function->has_explicit_return_type) {
           if (!are_types_compatible(function->return_type, last_data_type) &&
               function->return_type != TYPE_UNIT) {
@@ -764,12 +764,12 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
         AstNode* arg_node = arg_item->node;
         DataType expected_type = funcSymbol->params_types[i];
         DataType actual_type = arg_node->data_type;
-        if (actual_type == TYPE_UNKNOWN || actual_type == TYPE_BOOL) {
+        if (actual_type == TYPE_UNKNOWN) {
           error_handler(
               (Error){.code = ERR_SEMANTIC_ARGUMENTS,
                       .msg = {.is_dynamic = false,
                               .text.constant = "Function call argument type is "
-                                               "unknown or boolean"}});
+                                               "unknown"}});
         }
 
         if (expected_type != TYPE_ANY &&
@@ -808,15 +808,6 @@ static bool analyze_tree(const Ast* ast, SymTable* symtable, AstNode* node,
           return false;
         }
         actual_return_type = node->data.ReturnStmt.expr->data_type;
-      }
-
-      // TODO: BOOLTHEN
-      if (actual_return_type == TYPE_BOOL) {
-        error_handler((Error){
-            .code = ERR_SEMANTIC_TYPES,
-            .msg = {.is_dynamic = false,
-                    .text.constant =
-                        "Return statement cannot return a boolean value"}});
       }
 
       if (actual_return_type == TYPE_UNKNOWN) {

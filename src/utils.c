@@ -19,6 +19,7 @@ TokenType keyword_token(const char* lexeme) {
       {"import", TOKEN_KW_IMPORT}, {"Int", TOKEN_KW_INT},
       {"Double", TOKEN_KW_DOUBLE}, {"String", TOKEN_KW_STRING},
       {"Unit", TOKEN_KW_UNIT},     {"Boolean", TOKEN_KW_BOOLEAN},
+      {"true", TOKEN_KW_TRUE},     {"false", TOKEN_KW_FALSE},
   };
 
   if (lexeme == NULL) {

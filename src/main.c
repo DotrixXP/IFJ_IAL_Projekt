@@ -24,7 +24,6 @@
 int main(void) {
   Ast ast = {0};
   parse_program(&ast);
-  scanner_free_function_list();
   scanner_free_stack();
 
   SymTable* symbols = symtable_init();
