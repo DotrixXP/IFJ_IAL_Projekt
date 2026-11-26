@@ -1,6 +1,6 @@
 // builtin_func_transl.c
 // IFJ_IAL_compiler, 16.10. 2026
-// Authors: Ondrej Absolon (xabsolo00)
+// Authors: Ondrej Absolon (xabsolo00), Matej Stanicek (xstanim00)
 // Standard: C99
 // Generator of IFJcode26 equivalents to IFJ26's builtin functions
 
@@ -178,36 +178,6 @@ char* gen_bool_to_str(void) {
   char* result = malloc(strlen(instructions) + 1);
   if (result == NULL) return NULL;
   strcpy(result, instructions);
-  return result;
-}
-
-char* gen_to_str(char* value, char* return_var, char* type) {
-  if (value == NULL || return_var == NULL || type == NULL) return NULL;
-  char* result;
-  char* format;
-  if (strcmp(type, "string") == 0) {
-    format = "MOVE %s %s\n";
-  } else if (strcmp(type, "int") == 0) {
-    format = "INT2STR %s %s\n";
-  } else if (strcmp(type, "double") == 0) {
-    format = "FLOAT2STR %s %s\n";
-  } else if (strcmp(type, "unit") == 0) {
-    format = "MOVE %s string@()\n";
-
-    size_t size = strlen(format) - 2 + strlen(return_var) + 1;
-    result = malloc(size);
-    if (result == NULL) return NULL;
-
-    snprintf(result, size, format, return_var);
-    return result;
-  } else
-    return NULL;
-
-  size_t size = strlen(format) - 2 * 2 + strlen(return_var) + strlen(value) + 1;
-  result = malloc(size);
-  if (result == NULL) return NULL;
-
-  snprintf(result, size, format, return_var, value);
   return result;
 }
 

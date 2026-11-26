@@ -108,20 +108,6 @@ char* gen_bool_to_str_caller(char* var_with_bool, char* return_var);
  * @return string containing resulting instructions; or NULL in case of failure.
  */
 char* gen_bool_to_str(void);
-/**
- * @brief function to generate the IFJ26 toStr() function in IFJcode26
- * @attention doesn't cover booleans! for that use gen_bool_to_str()
- * @param value toStr argument as a string; either a variable <var> (formated as
- * e.g., "LF@var_name") or a constant <symb> (formatted as e.g.,
- * "string@Hello\032World!\010") that contains a value of any type (except
- * bool); if the source code had value of unit type passed into the function,
- * pass "string@()" into this
- * @param return_var string representing the variable to which the function
- * assigns its result (formated as e.g., "LF@var_name")
- * @param type string containing the identifier of the variable
- * @return string containing resulting instructions; or NULL in case of failure.
- */
-char* gen_to_str(char* value, char* return_var, char* type);
 
 /**
  * @brief function to generate the IFJ26 toInt() function in IFJcode26

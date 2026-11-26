@@ -63,6 +63,9 @@ typedef struct {
   bool uses_read_double;
   bool uses_sub_str;
   bool uses_ord;
+  bool uses_read_bool;
+  bool uses_bool_to_str;
+
 } CGContext;
 
 typedef struct {
@@ -77,6 +80,7 @@ typedef enum {
   BUILTIN_READ_DOUBLE,
   BUILTIN_TO_STR,
   BUILTIN_TO_INT,
+  BUILTIN_READ_BOOL,
   BUILTIN_STR_LENGTH,
   BUILTIN_SUB_STR,
   BUILTIN_ORD,
@@ -94,6 +98,7 @@ static const struct {
     {"readDouble", BUILTIN_READ_DOUBLE, TYPE_DOUBLE},
     {"toStr", BUILTIN_TO_STR, TYPE_STRING},
     {"toInt", BUILTIN_TO_INT, TYPE_INT},
+    {"readBoolean", BUILTIN_READ_BOOL, TYPE_BOOL},
     {"strLength", BUILTIN_STR_LENGTH, TYPE_INT},
     {"subStr", BUILTIN_SUB_STR, TYPE_STRING},
     {"ord", BUILTIN_ORD, TYPE_INT},
@@ -184,6 +189,11 @@ static bool internal_generate_literal(CGContext* context, const AstNode* node,
       break;
     case TYPE_UNIT:
       written = snprintf(result->operand, LITERAL_BUFFER_SIZE, "nil@nil");
+      break;
+    case TYPE_BOOL:
+      written =
+          snprintf(result->operand, LITERAL_BUFFER_SIZE, "bool@%s",
+                   node->data.Literal.value.bool_value ? "true" : "false");
       break;
     default:
       context->failed = true;
@@ -326,6 +336,10 @@ static bool is_relational(TokenType op) {
          op == TOKEN_GTE || op == TOKEN_EQ || op == TOKEN_NEQ;
 }
 
+static bool is_logical(TokenType op) {
+  return op == TOKEN_AND || op == TOKEN_OR;
+}
+
 static DataType expr_type(const CGContext* context, const AstNode* node) {
   if (node == NULL) {
     return TYPE_UNIT;
@@ -342,9 +356,13 @@ static DataType expr_type(const CGContext* context, const AstNode* node) {
       return binding != NULL ? binding->type : TYPE_UNKNOWN;
     }
     case AST_NODE_UNARY_OP:
+      if (node->data.UnaryOp.op == TOKEN_NOT) {
+        return TYPE_BOOL;
+      }
       return expr_type(context, node->data.UnaryOp.op_node);
     case AST_NODE_BINARY_OP: {
-      if (is_relational(node->data.BinaryOp.op)) {
+      if (is_relational(node->data.BinaryOp.op) ||
+          is_logical(node->data.BinaryOp.op)) {
         return TYPE_BOOL;
       }
 
@@ -398,6 +416,9 @@ static bool gen_unary(CGContext* context, const AstNode* node) {
   if (node->data.UnaryOp.op == TOKEN_PLUS) {
     return true;
   }
+  if (node->data.UnaryOp.op == TOKEN_NOT) {
+    return emit_line(context, "NOTS");
+  }
   if (node->data.UnaryOp.op != TOKEN_MINUS) {
     context->failed = true;
     return false;
@@ -410,7 +431,29 @@ static bool gen_unary(CGContext* context, const AstNode* node) {
          emit_line(context, "MULS");
 }
 
+static bool gen_logical(CGContext* context, const AstNode* node) {
+  const char* decisive =
+      node->data.BinaryOp.op == TOKEN_AND ? "bool@false" : "bool@true";
+  char short_label[LABEL_BUFFER_SIZE];
+  char end_label[LABEL_BUFFER_SIZE];
+
+  return make_label_name(context, short_label, "logic_short",
+                         sizeof(short_label)) &&
+         make_label_name(context, end_label, "logic_end", sizeof(end_label)) &&
+         gen_expr(context, node->data.BinaryOp.left_branch) &&
+         emit_line(context, "PUSHS %s", decisive) &&
+         emit_line(context, "JUMPIFEQS %s", short_label) &&
+         gen_expr(context, node->data.BinaryOp.right_branch) &&
+         emit_jump(context, end_label) && emit_label(context, short_label) &&
+         emit_line(context, "PUSHS %s", decisive) &&
+         emit_label(context, end_label);
+}
+
 static bool gen_binary(CGContext* context, const AstNode* node) {
+  if (is_logical(node->data.BinaryOp.op)) {
+    return gen_logical(context, node);
+  }
+
   const AstNode* left = node->data.BinaryOp.left_branch;
   const AstNode* right = node->data.BinaryOp.right_branch;
 
@@ -511,8 +554,18 @@ static bool gen_builtin_call(CGContext* context, const AstNode* node,
       return emit_owned(context, gen_read_double_caller(TMP1)) &&
              emit_line(context, "PUSHS " TMP1);
 
+    case BUILTIN_READ_BOOL:
+      context->uses_read_bool = true;
+      return emit_owned(context, gen_read_bool_caller(TMP1)) &&
+             emit_line(context, "PUSHS " TMP1);
+
     case BUILTIN_TO_STR:
       switch (arg_type) {
+        case TYPE_BOOL:
+          context->uses_bool_to_str = true;
+          return emit_line(context, "POPS " TMP1) &&
+                 emit_owned(context, gen_bool_to_str_caller(TMP1, TMP1)) &&
+                 emit_line(context, "PUSHS " TMP1);
         case TYPE_INT:
           return emit_line(context, "INT2STRS");
         case TYPE_DOUBLE:
@@ -671,7 +724,6 @@ static bool gen_var_decl(CGContext* context, const AstNode* node) {
     return false;
   }
 
-  // Same counter as declare_locals, so this matches the hoisted DEFVAR
   size_t id = context->next_var_id++;
   if (!scope_bind(context, node->data.VarDecl.name, false, id, var_type)) {
     return false;
@@ -899,6 +951,12 @@ static bool gen_builtin_routines(CGContext* context) {
     return false;
   }
   if (context->uses_ord && !emit_owned(context, gen_ord())) {
+    return false;
+  }
+  if (context->uses_read_bool && !emit_owned(context, gen_read_bool())) {
+    return false;
+  }
+  if (context->uses_bool_to_str && !emit_owned(context, gen_bool_to_str())) {
     return false;
   }
 
