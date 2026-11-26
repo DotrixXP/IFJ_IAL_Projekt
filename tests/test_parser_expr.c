@@ -55,10 +55,13 @@ typedef struct {
 } Operator;
 
 static const Operator OPERATORS[] = {
-    {"*", 4},  {"/", 4},  {"+", 3}, {"-", 3},  {"<", 2},
-    {"<=", 2}, {">", 2},  {">=", 2}, {"==", 1}, {"!=", 1},
+    {"*", 5}, {"/", 5},  {"+", 4},  {"-", 4},  {"<", 3},  {"<=", 3},
+    {">", 3}, {">=", 3}, {"==", 2}, {"!=", 2}, {"&&", 1}, {"||", 0},
 };
 enum { OPERATOR_COUNT = sizeof(OPERATORS) / sizeof(OPERATORS[0]) };
+
+/* Levels of the non-associative operators (they cannot be chained). */
+enum { RELATIONAL_LEVEL = 3, EQUALITY_LEVEL = 2 };
 
 /* ------------------------------------------------------------- operands */
 
@@ -78,6 +81,12 @@ UTEST(parser_expr_operands, string_literal) {
 
 UTEST(parser_expr_operands, unit_literal) {
   EXPR_OK("( ) EOL", "() @ end of line");
+}
+
+UTEST(parser_expr_operands, boolean_literals) {
+  // BOOLTHEN
+  EXPR_OK("true EOL", "true @ end of line");
+  EXPR_OK("false EOL", "false @ end of line");
 }
 
 UTEST(parser_expr_operands, function_call) {
@@ -147,11 +156,13 @@ UTEST(parser_expr_binary, higher_level_binds_first) {
   }
 }
 
-UTEST(parser_expr_binary, arithmetic_is_left_associative) {
+UTEST(parser_expr_binary, associative_operators_are_left_associative) {
+  // Arithmetic and boolean (BOOLTHEN && and ||) operators.
   for (int i = 0; i < OPERATOR_COUNT; i++) {
     for (int j = 0; j < OPERATOR_COUNT; j++) {
       if (OPERATORS[i].level != OPERATORS[j].level ||
-          OPERATORS[i].level < 3) {
+          OPERATORS[i].level == RELATIONAL_LEVEL ||
+          OPERATORS[i].level == EQUALITY_LEVEL) {
         continue;
       }
       char tokens[64];
@@ -168,7 +179,8 @@ UTEST(parser_expr_binary, arithmetic_is_left_associative) {
 UTEST(parser_expr_binary, relational_operators_do_not_chain) {
   for (int i = 0; i < OPERATOR_COUNT; i++) {
     for (int j = 0; j < OPERATOR_COUNT; j++) {
-      if (OPERATORS[i].level != 2 || OPERATORS[j].level != 2) {
+      if (OPERATORS[i].level != RELATIONAL_LEVEL ||
+          OPERATORS[j].level != RELATIONAL_LEVEL) {
         continue;
       }
       char tokens[64];
@@ -182,7 +194,8 @@ UTEST(parser_expr_binary, relational_operators_do_not_chain) {
 UTEST(parser_expr_binary, equality_operators_do_not_chain) {
   for (int i = 0; i < OPERATOR_COUNT; i++) {
     for (int j = 0; j < OPERATOR_COUNT; j++) {
-      if (OPERATORS[i].level != 1 || OPERATORS[j].level != 1) {
+      if (OPERATORS[i].level != EQUALITY_LEVEL ||
+          OPERATORS[j].level != EQUALITY_LEVEL) {
         continue;
       }
       char tokens[64];
@@ -268,6 +281,88 @@ UTEST(parser_expr_unary, applied_to_call_unit_and_parentheses) {
 UTEST(parser_expr_unary, grammar_example) {
   // Example "Precedence analysis with unary minus and parentheses".
   EXPR_OK("x * - ( y - 1 ) EOL", "(* x (neg (- y 1))) @ end of line");
+}
+
+/* ------------------------------------------------ BOOLTHEN negation '!' */
+
+UTEST(parser_expr_not, at_expression_start) {
+  EXPR_OK("! a EOL", "(unary! a) @ end of line");
+  EXPR_OK("! true EOL", "(unary! true) @ end of line");
+  EXPR_OK("! false EOL", "(unary! false) @ end of line");
+}
+
+UTEST(parser_expr_not, repeated_and_right_associative) {
+  EXPR_OK("! ! a EOL", "(unary! (unary! a)) @ end of line");
+  EXPR_OK("! ! ! a EOL", "(unary! (unary! (unary! a))) @ end of line");
+}
+
+UTEST(parser_expr_not, mixed_with_unary_minus) {
+  // '!' and unary minus share the highest level; the minus after '!' is
+  // unary. The types are checked later by semantics.
+  EXPR_OK("! - a EOL", "(unary! (neg a)) @ end of line");
+  EXPR_OK("- ! a EOL", "(neg (unary! a)) @ end of line");
+  EXPR_OK("a - ! b EOL", "(- a (unary! b)) @ end of line");
+}
+
+UTEST(parser_expr_not, after_every_binary_operator) {
+  for (int i = 0; i < OPERATOR_COUNT; i++) {
+    char tokens[64];
+    char expected[64];
+    snprintf(tokens, sizeof(tokens), "a %s ! b EOL", OPERATORS[i].text);
+    snprintf(expected, sizeof(expected), "(%s a (unary! b)) @ end of line",
+             OPERATORS[i].text);
+    EXPR_OK(tokens, expected);
+  }
+}
+
+UTEST(parser_expr_not, binds_tighter_than_every_binary_operator) {
+  // Spec: '!' has a higher priority than multiplication.
+  for (int i = 0; i < OPERATOR_COUNT; i++) {
+    char tokens[64];
+    char expected[64];
+    snprintf(tokens, sizeof(tokens), "! a %s b EOL", OPERATORS[i].text);
+    snprintf(expected, sizeof(expected), "(%s (unary! a) b) @ end of line",
+             OPERATORS[i].text);
+    EXPR_OK(tokens, expected);
+  }
+}
+
+UTEST(parser_expr_not, applied_to_call_unit_and_parentheses) {
+  EXPR_OK("! f ( x ) EOL", "(unary! (call f x)) @ end of line");
+  EXPR_OK("! ( ) EOL", "(unary! ()) @ end of line");
+  EXPR_OK("! ( a && b ) EOL", "(unary! (&& a b)) @ end of line");
+  EXPR_OK("( ! a ) EOL", "(unary! a) @ end of line");
+}
+
+/* ------------------------------------------- BOOLTHEN '&&' and '||' */
+
+UTEST(parser_expr_boolean, spec_priorities) {
+  // Spec: '&&' is below the relational operators, '||' even lower.
+  EXPR_OK("a < b && c == d || ! e EOL",
+          "(|| (&& (< a b) (== c d)) (unary! e)) @ end of line");
+  EXPR_OK("a || b && c || d EOL", "(|| (|| a (&& b c)) d) @ end of line");
+  EXPR_OK("x + 1 > y * 2 && true EOL",
+          "(&& (> (+ x 1) (* y 2)) true) @ end of line");
+}
+
+UTEST(parser_expr_boolean, parentheses_override_priority) {
+  EXPR_OK("( a || b ) && c EOL", "(&& (|| a b) c) @ end of line");
+  EXPR_OK("a && ( b || c ) EOL", "(&& a (|| b c)) @ end of line");
+  EXPR_OK("( a && b ) == c EOL", "(== (&& a b) c) @ end of line");
+}
+
+UTEST(parser_expr_boolean, as_call_arguments) {
+  EXPR_OK("f ( a && b , ! c , true ) EOL",
+          "(call f (&& a b) (unary! c) true) @ end of line");
+  EXPR_OK("f ( x ) || g ( y ) EOL", "(|| (call f x) (call g y)) @ end of line");
+}
+
+UTEST(parser_expr_boolean, every_follow_token_ends_expression) {
+  EXPR_OK("a && b then", "(&& a b) @ 'then'");
+  EXPR_OK("a || b do", "(|| a b) @ 'do'");
+  EXPR_OK("! a ;", "(unary! a) @ ';'");
+  EXPR_OK("true , b", "true @ ','");
+  EXPR_OK("false )", "false @ ')'");
 }
 
 /* ---------------------------------------------------------- parentheses */
@@ -389,6 +484,19 @@ UTEST(parser_expr_errors, missing_operand) {
   EXPR_SYNTAX_ERROR_WITH("a + * b EOL", NO_RULE);
   EXPR_SYNTAX_ERROR_WITH("- EOL", NO_RULE);
   EXPR_SYNTAX_ERROR_WITH("a == EOL", NO_RULE);
+  // BOOLTHEN
+  EXPR_SYNTAX_ERROR_WITH("! EOL", NO_RULE);
+  EXPR_SYNTAX_ERROR_WITH("a && EOL", NO_RULE);
+  EXPR_SYNTAX_ERROR_WITH("|| a EOL", NO_RULE);
+  EXPR_SYNTAX_ERROR_WITH("a && || b EOL", NO_RULE);
+}
+
+UTEST(parser_expr_errors, misplaced_negation) {
+  // '!' is only a prefix operator.
+  EXPR_SYNTAX_ERROR_WITH("a ! EOL", BAD_ORDER);
+  EXPR_SYNTAX_ERROR_WITH("a ! b EOL", BAD_ORDER);
+  EXPR_SYNTAX_ERROR_WITH("( a ) ! b EOL", BAD_ORDER);
+  EXPR_SYNTAX_ERROR_WITH("true false EOL", BAD_ORDER);
 }
 
 UTEST(parser_expr_errors, unclosed_parenthesis) {
@@ -446,18 +554,27 @@ UTEST(parser_expr_failures, operand_node) {
   EXPR_INTERNAL_ERROR("1 EOL", test_fail_arena_after, 0,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "identifier in E->i reduce rule.");
+  EXPR_INTERNAL_ERROR("true EOL", test_fail_arena_after, 0,
+                      "parser_expr.c->reduce(): failed to create a node for "
+                      "identifier in E->i reduce rule.");
 }
 
 UTEST(parser_expr_failures, unary_node) {
-  // Arena allocation 0 = a, 1 = unary minus.
+  // Arena allocation 0 = a, 1 = unary minus / negation.
   EXPR_INTERNAL_ERROR("- a EOL", test_fail_arena_after, 1,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "unary operation in E->-tE reduce rule.");
+  EXPR_INTERNAL_ERROR("! a EOL", test_fail_arena_after, 1,
+                      "parser_expr.c->reduce(): failed to create a node for "
+                      "unary operation in E->!E reduce rule.");
 }
 
 UTEST(parser_expr_failures, binary_node) {
   // Arena allocation 0 = a, 1 = b, 2 = a + b.
   EXPR_INTERNAL_ERROR("a + b EOL", test_fail_arena_after, 2,
+                      "parser_expr.c->reduce(): failed to create a node for "
+                      "binary operation in E->E[operation]E reduce rule.");
+  EXPR_INTERNAL_ERROR("a && b EOL", test_fail_arena_after, 2,
                       "parser_expr.c->reduce(): failed to create a node for "
                       "binary operation in E->E[operation]E reduce rule.");
 }

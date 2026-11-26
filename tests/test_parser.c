@@ -87,13 +87,6 @@
   "Expected identifier or '(' or dedent or 'var' or 'val' or 'return' or " \
   "'if' or 'else' or 'while' or Int literal or Double literal or String "  \
   "literal or 'true' or 'false', got "
-/* The precedence analysis (parser_expr.c) does not support BOOLTHEN yet, so
- * 'true', 'false' and '!' passed to it by the LL parser end with this error.
- * Tests using it check that the LL parser accepts the token (its own error
- * would be "Expected ..."); once parser_expr.c supports BOOLTHEN, replace
- * them with PROGRAM_OK and the expected AST. */
-#define BOOL_NOT_IN_EXPR \
-  "encountered an unexpected token while parsing an expression."
 
 /* ======================================================= parser helpers */
 
@@ -883,6 +876,8 @@ UTEST(parser_if_while, statement_kinds_after_if_without_else) {
       {"1 EOL", "1"},
       {"2.5 EOL", "2.5d"},
       {"\"s\" EOL", "\"s\""},
+      {"true EOL", "true"},
+      {"false EOL", "false"},
       {"if b then EOL INDENT y EOL DEDENT", "(if b (block y) <null>)"},
       {"while b do EOL INDENT y EOL DEDENT", "(while b (block y))"},
   };
@@ -895,12 +890,6 @@ UTEST(parser_if_while, statement_kinds_after_if_without_else) {
              NEXT[i].ast);
     PROGRAM_OK(tokens, expected);
   }
-  // 'true' and 'false' are in Predict(else-opt-eps) too; the statement they
-  // start then fails in the precedence analysis (see BOOL_NOT_IN_EXPR).
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then EOL INDENT x EOL DEDENT true EOL"),
-                       "Syntactic error: 5:2: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then EOL INDENT x EOL DEDENT false EOL"),
-                       "Syntactic error: 5:2: " BOOL_NOT_IN_EXPR "\n");
 }
 
 UTEST(parser_if_while, dangling_else_follows_indentation) {
@@ -1013,50 +1002,50 @@ UTEST(parser_if_while, invalid_while) {
 /* ============================================================ BOOLTHEN */
 
 /* 'true' and 'false' are in First(stmt-expr) and First(expr), '!' only in
- * First(expr). The LL parser passes them to the precedence analysis, which
- * does not support them yet (see BOOL_NOT_IN_EXPR). */
+ * First(expr). The LL parser passes them to the precedence analysis. */
 
 UTEST(parser_boolthen, boolean_literal_starts_statement) {
   // statement, statement-list
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("true EOL"),
-                       "Syntactic error: 3:2: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("false EOL"),
-                       "Syntactic error: 3:2: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("x EOL true EOL"),
-                       "Syntactic error: 4:1: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("x EOL false EOL"),
-                       "Syntactic error: 4:1: " BOOL_NOT_IN_EXPR "\n");
+  PROGRAM_OK(IN_MAIN("true EOL"), MAIN_AST("true"));
+  PROGRAM_OK(IN_MAIN("false EOL"), MAIN_AST("false"));
+  PROGRAM_OK(IN_MAIN("x EOL true EOL"), MAIN_AST("x true"));
+  PROGRAM_OK(IN_MAIN("x EOL false EOL"), MAIN_AST("x false"));
   // eol-opt after ';'
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("x ; true EOL"),
-                       "Syntactic error: 3:4: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("x ; false EOL"),
-                       "Syntactic error: 3:4: " BOOL_NOT_IN_EXPR "\n");
+  PROGRAM_OK(IN_MAIN("x ; true EOL"), MAIN_AST("x true"));
+  PROGRAM_OK(IN_MAIN("x ; false EOL"), MAIN_AST("x false"));
+  // A boolean literal can start a longer expression statement.
+  PROGRAM_OK(IN_MAIN("true && a EOL"), MAIN_AST("(&& true a)"));
 }
 
 UTEST(parser_boolthen, boolean_expression_starts) {
   // func-body-line
-  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = true EOL",
-                       "Syntactic error: 2:6: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = false EOL",
-                       "Syntactic error: 2:6: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = ! a EOL",
-                       "Syntactic error: 2:6: " BOOL_NOT_IN_EXPR "\n");
+  PROGRAM_OK(PROLOG "def f ( ) = true EOL", "(prog (def f () ? (block true)))");
+  PROGRAM_OK(PROLOG "def f ( ) = false EOL",
+             "(prog (def f () ? (block false)))");
+  PROGRAM_OK(PROLOG "def f ( ) = ! a EOL",
+             "(prog (def f () ? (block (unary! a))))");
   // expr-opt after return
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("return true EOL"),
-                       "Syntactic error: 3:3: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("return false EOL"),
-                       "Syntactic error: 3:3: " BOOL_NOT_IN_EXPR "\n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("return ! a EOL"),
-                       "Syntactic error: 3:3: " BOOL_NOT_IN_EXPR "\n");
+  PROGRAM_OK(IN_MAIN("return true EOL"), MAIN_AST("(return true)"));
+  PROGRAM_OK(IN_MAIN("return false EOL"), MAIN_AST("(return false)"));
+  PROGRAM_OK(IN_MAIN("return ! a EOL"), MAIN_AST("(return (unary! a))"));
   // args
-  CALL_SYNTAX_ERROR("f ( true ) EOL",
-                    "Syntactic error: 1:3: " BOOL_NOT_IN_EXPR "\n");
-  CALL_SYNTAX_ERROR("f ( false ) EOL",
-                    "Syntactic error: 1:3: " BOOL_NOT_IN_EXPR "\n");
-  CALL_SYNTAX_ERROR("f ( ! a ) EOL",
-                    "Syntactic error: 1:3: " BOOL_NOT_IN_EXPR "\n");
-  CALL_SYNTAX_ERROR("f ( a , true ) EOL",
-                    "Syntactic error: 1:5: " BOOL_NOT_IN_EXPR "\n");
+  CALL_OK("f ( true ) EOL", "(call f true) @ end of line");
+  CALL_OK("f ( false ) EOL", "(call f false) @ end of line");
+  CALL_OK("f ( ! a ) EOL", "(call f (unary! a)) @ end of line");
+  CALL_OK("f ( a , true ) EOL", "(call f a true) @ end of line");
+}
+
+UTEST(parser_boolthen, boolean_operators_in_statements) {
+  // Conditions of if and while.
+  PROGRAM_OK(IN_MAIN("if a && b then EOL INDENT x EOL DEDENT"),
+             MAIN_AST("(if (&& a b) (block x) <null>)"));
+  PROGRAM_OK(IN_MAIN("while ! a || b do EOL INDENT x EOL DEDENT"),
+             MAIN_AST("(while (|| (unary! a) b) (block x))"));
+  // Right-hand sides of declarations and assignments.
+  PROGRAM_OK(IN_MAIN("val b : Boolean = x < 1 && ! y EOL"),
+             MAIN_AST("(val b:Boolean (&& (< x 1) (unary! y)))"));
+  PROGRAM_OK(IN_MAIN("var b = true EOL b = b || false EOL"),
+             MAIN_AST("(var b:? true) (= b (|| b false))"));
 }
 
 /* ========================================================== func call */
