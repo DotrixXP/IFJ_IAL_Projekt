@@ -3,6 +3,7 @@
 // Authors: Ondrej Absolon (xabsolo00)
 // Standard: C99
 // Generator of IFJcode26 equivalents to IFJ26's builtin functions
+
 #include "builtin_func_transl.h"
 
 #include <stddef.h>
@@ -142,14 +143,15 @@ char* gen_read_bool(void) {
   return result;
 }
 
-char* gen_bool_to_str_caller(char* var_with_bool, char* return_var){
+char* gen_bool_to_str_caller(char* var_with_bool, char* return_var) {
   if (return_var == NULL || var_with_bool == NULL) return NULL;
 
   const char* format =
       "PUSHS %s\n"
       "CALL toStr_Bool\n"
       "POPS %s\n";
-  size_t size = strlen(format) - 2*2 + strlen(var_with_bool) + strlen(return_var) + 1;
+  size_t size =
+      strlen(format) - 2 * 2 + strlen(var_with_bool) + strlen(return_var) + 1;
   char* result = malloc(size);
   if (result == NULL) return NULL;
   snprintf(result, size, format, var_with_bool, return_var);

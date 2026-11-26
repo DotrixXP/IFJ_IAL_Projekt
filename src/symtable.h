@@ -1,3 +1,9 @@
+// symtable.h
+// IFJ_IAL_compiler, 2. 11. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Header file for symbol table.
+
 #ifndef SYMTABLE_H
 #define SYMTABLE_H
 

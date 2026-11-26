@@ -1,3 +1,9 @@
+// semantic.c
+// IFJ_IAL_compiler, 4. 11. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Implementation of semantic analysis.
+
 #include "semantic.h"
 
 #include <stdio.h>

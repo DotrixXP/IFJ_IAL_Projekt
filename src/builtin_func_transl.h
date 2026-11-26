@@ -4,6 +4,9 @@
 // Standard: C99
 // Header for builtin_func_transl.c
 
+#ifndef BUILTIN_FUNC_TRANSL_H
+#define BUILTIN_FUNC_TRANSL_H
+
 /**
  * @brief function to generate the IFJ26 print() function in IFJcode26
  * @param value print argument as a string; either a variable <var> (formated as
@@ -207,3 +210,5 @@ char* gen_ord(void);
  * @return string containing resulting instructions; or NULL in case of failure.
  */
 char* gen_chr(char* value, char* return_var);
+
+#endif  // BUILTIN_FUNC_TRANSL_H

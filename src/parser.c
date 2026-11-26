@@ -484,7 +484,8 @@ static DataType parse_type(Parser* parser) {
       error_exit(ERR_SEMANTIC_UNDEF, buff);
     }
     default:  // error 2
-      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit' or 'Boolean'");
+      syntax_error(parser,
+                   "'Int' or 'Double' or 'String' or 'Unit' or 'Boolean'");
   }
 }
 

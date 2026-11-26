@@ -4,10 +4,10 @@
 // Standard: C99
 // Header for error_handler.c
 
-#include <stdbool.h>
-
 #ifndef ERROR_HANDLER_H
 #define ERROR_HANDLER_H
+
+#include <stdbool.h>
 
 /**
  * @brief compiler error codes (see: IFJ/IAL proj specification)

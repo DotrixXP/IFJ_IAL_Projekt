@@ -3,6 +3,7 @@
 // Authors: Dominik Pazdera (xpazded00)
 // Standard: C99
 // Dynamic string implementation for IFJ26 language.
+
 #ifndef DYNAMIC_STRING_H
 #define DYNAMIC_STRING_H
 

@@ -181,19 +181,20 @@ static void check_function_lookup(int* utest_result, SymTable* table,
   expect_function(utest_result, &sentinel, &output);
 }
 
-UTEST_F(symtable_symbols, global_functions_preserve_fields_and_lookup_precedence) {
+UTEST_F(symtable_symbols,
+        global_functions_preserve_fields_and_lookup_precedence) {
   SymTable* table = utest_fixture->table;
   check_function_lookup(utest_result, table, table->global_table,
                         symtable_insert_global_function,
                         symtable_query_function);
 }
 
-UTEST_F(symtable_symbols, functions_use_global_storage_with_variable_scope_open) {
+UTEST_F(symtable_symbols,
+        functions_use_global_storage_with_variable_scope_open) {
   SymTable* table = utest_fixture->table;
   ASSERT_TRUE(symtable_enter_new_scope(table));
-  VariableSymbol variable = {.type = TYPE_INT,
-                             .name = "calculate",
-                             .normalized_name = "calculate$1"};
+  VariableSymbol variable = {
+      .type = TYPE_INT, .name = "calculate", .normalized_name = "calculate$1"};
   ASSERT_TRUE(symtable_insert_variable(table, &variable));
   StackItem scope;
   ASSERT_TRUE(stack_peek(table->scopes, &scope));
@@ -224,17 +225,15 @@ UTEST_F(symtable_symbols, variables_preserve_fields_and_lookup_by_source_name) {
   output.type = TYPE_STRING;
   EXPECT_EQ(TYPE_INT, variable.type);
 
-  VariableSymbol replacement = {.type = TYPE_DOUBLE,
-                                .name = "counter",
-                                .normalized_name = "counter$42"};
+  VariableSymbol replacement = {
+      .type = TYPE_DOUBLE, .name = "counter", .normalized_name = "counter$42"};
   ASSERT_TRUE(symtable_insert_variable(table, &replacement));
   EXPECT_EQ((size_t)1, storage->size);
   ASSERT_TRUE(symtable_query_variable(table, "counter", &output));
   expect_variable(utest_result, &replacement, &output);
 
-  VariableSymbol flag = {.type = TYPE_BOOL,
-                         .name = "flag",
-                         .normalized_name = "flag$99"};
+  VariableSymbol flag = {
+      .type = TYPE_BOOL, .name = "flag", .normalized_name = "flag$99"};
   ASSERT_TRUE(symtable_insert_variable(table, &flag));
   ASSERT_TRUE(symtable_query_variable(table, "flag", &output));
   expect_variable(utest_result, &flag, &output);
@@ -252,8 +251,8 @@ UTEST_F(symtable_symbols, variables_preserve_fields_and_lookup_by_source_name) {
 
 static void expect_local_operations_rejected(int* utest_result,
                                              SymTable* table) {
-  VariableSymbol variable = {.type = TYPE_STRING,
-                             .name = "v", .normalized_name = "v$1"};
+  VariableSymbol variable = {
+      .type = TYPE_STRING, .name = "v", .normalized_name = "v$1"};
   VariableSymbol out_variable = variable;
   EXPECT_FALSE(symtable_insert_variable(table, &variable));
   EXPECT_FALSE(symtable_query_variable(table, "v", &out_variable));
@@ -274,11 +273,12 @@ UTEST_F(symtable_symbols, local_operations_reject_missing_or_non_table_scope) {
 UTEST_F(symtable_symbols, nested_scopes_restore_outer_symbols_when_left) {
   SymTable* table = utest_fixture->table;
   FunctionSymbol global = {.return_type = TYPE_UNIT,
-                           .name = "global", .normalized_name = "func$global"};
-  VariableSymbol outer_var = {.type = TYPE_INT,
-                              .name = "x", .normalized_name = "x$2"};
-  VariableSymbol inner_var = {.type = TYPE_DOUBLE,
-                              .name = "x", .normalized_name = "x$1"};
+                           .name = "global",
+                           .normalized_name = "func$global"};
+  VariableSymbol outer_var = {
+      .type = TYPE_INT, .name = "x", .normalized_name = "x$2"};
+  VariableSymbol inner_var = {
+      .type = TYPE_DOUBLE, .name = "x", .normalized_name = "x$1"};
   FunctionSymbol out_function;
   VariableSymbol out_variable;
 
@@ -381,7 +381,8 @@ UTEST(symtable, entering_leaving_and_destroying_many_scopes_releases_memory) {
   EXPECT_EQ((size_t)0, live);
 }
 
-UTEST_F(symtable_symbols, cleanup_accepts_non_table_and_null_table_stack_items) {
+UTEST_F(symtable_symbols,
+        cleanup_accepts_non_table_and_null_table_stack_items) {
   SymTable* table = utest_fixture->table;
   StackItem* integer = create_int_stack_item(123);
   StackItem* empty = create_table_stack_item(NULL);
@@ -440,13 +441,11 @@ UTEST_F(symtable_symbols, variable_queries_do_not_generate_names) {
   ASSERT_TRUE(symtable_enter_new_scope(table));
   char* first_name = make_var_codegen_name("value");
   ASSERT_NE(NULL, first_name);
-  VariableSymbol variable = {.type = TYPE_INT,
-                             .name = "value",
-                             .normalized_name = first_name};
+  VariableSymbol variable = {
+      .type = TYPE_INT, .name = "value", .normalized_name = first_name};
   ASSERT_TRUE(symtable_insert_variable(table, &variable));
-  VariableSymbol sentinel = {.type = TYPE_BOOL,
-                             .name = "unchanged",
-                             .normalized_name = "unchanged$1"};
+  VariableSymbol sentinel = {
+      .type = TYPE_BOOL, .name = "unchanged", .normalized_name = "unchanged$1"};
   for (int format_failure = 0; format_failure < 2; format_failure++) {
     VariableSymbol output = sentinel;
     test_start_allocation_tracking();
@@ -489,8 +488,10 @@ UTEST_F(symtable_symbols, fallback_queries_release_temporary_names) {
   test_start_allocation_tracking();
   bool function_found = symtable_query_function(table, "f", &out_function);
   bool variable_found = symtable_query_variable(table, "v", &out_variable);
-  bool missing_function = symtable_query_function(table, "missing", &out_function);
-  bool missing_variable = symtable_query_variable(table, "missing", &out_variable);
+  bool missing_function =
+      symtable_query_function(table, "missing", &out_function);
+  bool missing_variable =
+      symtable_query_variable(table, "missing", &out_variable);
   size_t live = test_stop_allocation_tracking();
   EXPECT_TRUE(function_found);
   EXPECT_TRUE(variable_found);
@@ -611,9 +612,10 @@ UTEST(symtable_names, long_identifiers_are_not_truncated) {
   free(variable);
 }
 
-UTEST(symtable_names, allocation_and_format_failures_return_null_without_leaks) {
+UTEST(symtable_names,
+      allocation_and_format_failures_return_null_without_leaks) {
   char* (*generators[])(const char*) = {make_var_codegen_name,
-                                       make_func_codegen_name};
+                                        make_func_codegen_name};
   for (size_t i = 0; i < 2; i++) {
     for (int format_failure = 0; format_failure < 2; format_failure++) {
       test_start_allocation_tracking();

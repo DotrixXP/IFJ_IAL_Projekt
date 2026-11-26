@@ -43,9 +43,9 @@ static void check_error(int* utest_result, Call call, ErrorCode code,
       case CALL_ERROR_EXIT:
         error_exit(code, "test error");
       case CALL_CONSTANT: {
-        Error error = {.code = code,
-                       .msg = {.is_dynamic = false,
-                               .text.constant = "test error"}};
+        Error error = {
+            .code = code,
+            .msg = {.is_dynamic = false, .text.constant = "test error"}};
         error_handler(error);
       }
       case CALL_DYNAMIC: {
@@ -104,8 +104,7 @@ UTEST(error_handler, every_code_has_its_prefix_and_exit_status) {
       {ERR_SEMANTIC_REDEF, "Semantic error (redefined): test error\n"},
       {ERR_SEMANTIC_ARGUMENTS,
        "Semantic error (arg/param count/type): test error\n"},
-      {ERR_SEMANTIC_TYPES,
-       "Semantic error (type compatibility): test error\n"},
+      {ERR_SEMANTIC_TYPES, "Semantic error (type compatibility): test error\n"},
       {ERR_SEMANTIC_CONST_OVERWRITE_ATTEMPT,
        "Semantic error (constant overwrite attempt): test error\n"},
       {ERR_SEMANTIC_OTHER, "Semantic error: test error\n"},
@@ -127,7 +126,8 @@ UTEST(error_handler, unknown_code_uses_undefined_prefix) {
 
 UTEST(error_handler, dynamic_message_is_printed) {
   check_error(utest_result, CALL_DYNAMIC, ERR_SEMANTIC_UNDEF,
-              ERR_SEMANTIC_UNDEF, "Semantic error (undefined): dynamic error\n");
+              ERR_SEMANTIC_UNDEF,
+              "Semantic error (undefined): dynamic error\n");
 }
 
 UTEST(error_handler, null_dynamic_message_is_unspecified) {

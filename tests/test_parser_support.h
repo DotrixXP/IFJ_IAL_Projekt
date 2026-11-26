@@ -96,32 +96,32 @@ const ChildResult* run_source(const char* source);
 bool has_error_prefix(const char* text, int code);
 
 /* Expects exit code 0 and exactly `expected` on stdout. */
-#define EXPECT_CHILD_OK(result, expected)                       \
-  do {                                                          \
-    const ChildResult* child_ = (result);                       \
-    EXPECT_EQ(0, child_->status);                               \
-    EXPECT_STREQ(expected, child_->out);                        \
-    if (child_->status != 0) {                                  \
-      fprintf(stderr, "  child stderr: %s\n", child_->err);     \
-    }                                                           \
+#define EXPECT_CHILD_OK(result, expected)                   \
+  do {                                                      \
+    const ChildResult* child_ = (result);                   \
+    EXPECT_EQ(0, child_->status);                           \
+    EXPECT_STREQ(expected, child_->out);                    \
+    if (child_->status != 0) {                              \
+      fprintf(stderr, "  child stderr: %s\n", child_->err); \
+    }                                                       \
   } while (0)
 
 /* Expects exit code `code` and no stdout. With message == NULL only the
  * error class prefix of stderr is checked, otherwise the whole stderr. */
-#define EXPECT_CHILD_ERROR(result, code, message)                    \
-  do {                                                               \
-    const ChildResult* child_ = (result);                            \
-    const char* message_ = (message);                                \
-    EXPECT_EQ(code, child_->status);                                 \
-    EXPECT_STREQ("", child_->out);                                   \
-    if (message_ != NULL) {                                          \
-      EXPECT_STREQ(message_, child_->err);                           \
-    } else {                                                         \
-      EXPECT_TRUE(has_error_prefix(child_->err, code));              \
-    }                                                                \
-    if (child_->status != (code)) {                                  \
-      fprintf(stderr, "  child stderr: %s\n", child_->err);          \
-    }                                                                \
+#define EXPECT_CHILD_ERROR(result, code, message)           \
+  do {                                                      \
+    const ChildResult* child_ = (result);                   \
+    const char* message_ = (message);                       \
+    EXPECT_EQ(code, child_->status);                        \
+    EXPECT_STREQ("", child_->out);                          \
+    if (message_ != NULL) {                                 \
+      EXPECT_STREQ(message_, child_->err);                  \
+    } else {                                                \
+      EXPECT_TRUE(has_error_prefix(child_->err, code));     \
+    }                                                       \
+    if (child_->status != (code)) {                         \
+      fprintf(stderr, "  child stderr: %s\n", child_->err); \
+    }                                                       \
   } while (0)
 
 #endif  // TEST_PARSER_SUPPORT_H

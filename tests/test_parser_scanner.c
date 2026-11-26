@@ -22,20 +22,21 @@
 #include "test_parser_support.h"
 #include "utest.h"
 
-#define SOURCE_OK(source, expected) EXPECT_CHILD_OK(run_source(source), expected)
+#define SOURCE_OK(source, expected) \
+  EXPECT_CHILD_OK(run_source(source), expected)
 
 #define SOURCE_ERROR(source, code) \
   EXPECT_CHILD_ERROR(run_source(source), code, NULL)
 
 /* Error with `fragment` in its message. */
-#define SOURCE_ERROR_WITH(source, code, fragment)                          \
-  do {                                                                     \
-    const ChildResult* run_ = run_source(source);                          \
-    EXPECT_CHILD_ERROR(run_, code, NULL);                                  \
-    EXPECT_TRUE(strstr(run_->err, fragment) != NULL);                      \
-    if (strstr(run_->err, fragment) == NULL) {                             \
-      fprintf(stderr, "  stderr: %s\n", run_->err);                        \
-    }                                                                      \
+#define SOURCE_ERROR_WITH(source, code, fragment)     \
+  do {                                                \
+    const ChildResult* run_ = run_source(source);     \
+    EXPECT_CHILD_ERROR(run_, code, NULL);             \
+    EXPECT_TRUE(strstr(run_->err, fragment) != NULL); \
+    if (strstr(run_->err, fragment) == NULL) {        \
+      fprintf(stderr, "  stderr: %s\n", run_->err);   \
+    }                                                 \
   } while (0)
 
 #define MAIN_HEADER "import ifj26.*\n@main def main(): Unit =\n"
@@ -85,25 +86,26 @@ static const char FACTORIAL[] =
     "      print(\"\\n\")\n";
 
 UTEST(parser_scanner_examples, factorial) {
-  SOURCE_OK(FACTORIAL,
-            "(prog "
-            "(def factorialIterative (n:Int) Int (block (var result:? 1) "
-            "(var i:Int 2) (while (<= i n) (block (= result (* result i)) "
-            "(= i (+ i 1)))) result)) "
-            "(def factorialRecursive (n:Int) Int (block (if (<= n 1) "
-            "(block (return 1)) (block (val previous:? (- n 1)) "
-            "(val smaller:? (call factorialRecursive previous)) "
-            "(return (* n smaller)))))) "
-            "(@main def factorialExample () Unit (block "
-            "(val n:? (call readInt)) "
-            "(if (< n 0) (block (call print \"Use an integer from 0 to 12.\n\")) "
-            "(block (if (> n 12) "
-            "(block (call print \"Use an integer from 0 to 12.\n\")) "
-            "(block (val iterative:? (call factorialIterative n)) "
-            "(val recursive:? (call factorialRecursive n)) "
-            "(call print \"iterative: \") (call print iterative) "
-            "(call print \"\nrecursive: \") (call print recursive) "
-            "(call print \"\n\"))))))))");
+  SOURCE_OK(
+      FACTORIAL,
+      "(prog "
+      "(def factorialIterative (n:Int) Int (block (var result:? 1) "
+      "(var i:Int 2) (while (<= i n) (block (= result (* result i)) "
+      "(= i (+ i 1)))) result)) "
+      "(def factorialRecursive (n:Int) Int (block (if (<= n 1) "
+      "(block (return 1)) (block (val previous:? (- n 1)) "
+      "(val smaller:? (call factorialRecursive previous)) "
+      "(return (* n smaller)))))) "
+      "(@main def factorialExample () Unit (block "
+      "(val n:? (call readInt)) "
+      "(if (< n 0) (block (call print \"Use an integer from 0 to 12.\n\")) "
+      "(block (if (> n 12) "
+      "(block (call print \"Use an integer from 0 to 12.\n\")) "
+      "(block (val iterative:? (call factorialIterative n)) "
+      "(val recursive:? (call factorialRecursive n)) "
+      "(call print \"iterative: \") (call print iterative) "
+      "(call print \"\nrecursive: \") (call print recursive) "
+      "(call print \"\n\"))))))))");
 }
 
 /* tests/examples/basic/strings.scala */
@@ -171,39 +173,40 @@ static const char STRINGS[] =
     "  showLine(halfText)\n";
 
 UTEST(parser_scanner_examples, strings) {
-  SOURCE_OK(STRINGS,
-            "(prog "
-            "(def withoutLineFeed (text:String) String (block "
-            "(val length:? (call strLength text)) (if (== length 0) "
-            "(block (return text)) (block (val last:? (- length 1)) "
-            "(val code:? (call ord text last)) (if (== code 10) "
-            "(block (return (call subStr text 0 last))) "
-            "(block (return text))))))) "
-            "(def reverse (text:String) String (block "
-            "(val length:? (call strLength text)) (var index:? (- length 1)) "
-            "(var result:? \"\") (while (>= index 0) (block "
-            "(val code:? (call ord text index)) "
-            "(val character:? (call chr code)) "
-            "(= result (+ result character)) (= index (- index 1)))) "
-            "result)) "
-            "(def prefix (text:String) String (block "
-            "(val length:? (call strLength text)) (var end:? length) "
-            "(if (> length 3) (block (= end 3)) (block ())) "
-            "(if (== length 0) (block (return \"\")) "
-            "(block (return (call subStr text 0 end)))))) "
-            "(def halfLength (length:Int) Double (block (/ length 2d))) "
-            "(def showLine (text:String) Unit (block (call print text) "
-            "(call print \"\n\"))) "
-            "(@main def stringsExample () Unit (block "
-            "(val raw:? (call readLine)) (val text:? (call withoutLineFeed raw)) "
-            "(val backwards:? (call reverse text)) "
-            "(val first:? (call prefix text)) "
-            "(val length:? (call strLength text)) "
-            "(val half:? (call halfLength length)) "
-            "(val halfText:? (call toStr half)) (call showLine backwards) "
-            "(call showLine first) (call print \"length: \") "
-            "(call print length) (call print \"\nhalf: \") "
-            "(call showLine halfText))))");
+  SOURCE_OK(
+      STRINGS,
+      "(prog "
+      "(def withoutLineFeed (text:String) String (block "
+      "(val length:? (call strLength text)) (if (== length 0) "
+      "(block (return text)) (block (val last:? (- length 1)) "
+      "(val code:? (call ord text last)) (if (== code 10) "
+      "(block (return (call subStr text 0 last))) "
+      "(block (return text))))))) "
+      "(def reverse (text:String) String (block "
+      "(val length:? (call strLength text)) (var index:? (- length 1)) "
+      "(var result:? \"\") (while (>= index 0) (block "
+      "(val code:? (call ord text index)) "
+      "(val character:? (call chr code)) "
+      "(= result (+ result character)) (= index (- index 1)))) "
+      "result)) "
+      "(def prefix (text:String) String (block "
+      "(val length:? (call strLength text)) (var end:? length) "
+      "(if (> length 3) (block (= end 3)) (block ())) "
+      "(if (== length 0) (block (return \"\")) "
+      "(block (return (call subStr text 0 end)))))) "
+      "(def halfLength (length:Int) Double (block (/ length 2d))) "
+      "(def showLine (text:String) Unit (block (call print text) "
+      "(call print \"\n\"))) "
+      "(@main def stringsExample () Unit (block "
+      "(val raw:? (call readLine)) (val text:? (call withoutLineFeed raw)) "
+      "(val backwards:? (call reverse text)) "
+      "(val first:? (call prefix text)) "
+      "(val length:? (call strLength text)) "
+      "(val half:? (call halfLength length)) "
+      "(val halfText:? (call toStr half)) (call showLine backwards) "
+      "(call showLine first) (call print \"length: \") "
+      "(call print length) (call print \"\nhalf: \") "
+      "(call showLine halfText))))");
 }
 
 /* tests/examples/extensions/funexp.scala (calls inside expressions) */
@@ -246,31 +249,33 @@ UTEST(parser_scanner_layout, minimal_program) {
 
 UTEST(parser_scanner_layout, grammar_example) {
   // Example "LL table: whole program" from the grammar documentation.
-  SOURCE_OK("import ifj26.*\n"
-            "@main def main(): Unit =\n"
-            "    print(f(2) + 1)\n"
-            "def f(a: Int): Int = a * 3\n",
-            "(prog (@main def main () Unit (block (call print (+ (call f 2) "
-            "1)))) (def f (a:Int) Int (block (* a 3))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "@main def main(): Unit =\n"
+      "    print(f(2) + 1)\n"
+      "def f(a: Int): Int = a * 3\n",
+      "(prog (@main def main () Unit (block (call print (+ (call f 2) "
+      "1)))) (def f (a:Int) Int (block (* a 3))))");
 }
 
 UTEST(parser_scanner_layout, comments_blank_lines_and_main_on_own_line) {
-  SOURCE_OK("// comment before prolog\n"
-            "\n"
-            "/* block comment */\n"
-            "import ifj26.*  // after prolog\n"
-            "\n"
-            "/* block\n"
-            "   comment */\n"
-            "@main\n"
-            "def main(): Unit =\n"
-            "\n"
-            "  // only a comment\n"
-            "  print(\"a b\")   // trailing comment\n"
-            "\n"
-            "  return\n",
-            "(prog (@main def main () Unit (block (call print \"a b\") "
-            "(return))))");
+  SOURCE_OK(
+      "// comment before prolog\n"
+      "\n"
+      "/* block comment */\n"
+      "import ifj26.*  // after prolog\n"
+      "\n"
+      "/* block\n"
+      "   comment */\n"
+      "@main\n"
+      "def main(): Unit =\n"
+      "\n"
+      "  // only a comment\n"
+      "  print(\"a b\")   // trailing comment\n"
+      "\n"
+      "  return\n",
+      "(prog (@main def main () Unit (block (call print \"a b\") "
+      "(return))))");
 }
 
 UTEST(parser_scanner_layout, semicolons) {
@@ -283,21 +288,22 @@ UTEST(parser_scanner_layout, semicolons) {
 }
 
 UTEST(parser_scanner_layout, nested_blocks) {
-  SOURCE_OK("import ifj26.*\n"
-            "def f(n: Int): Int =\n"
-            "  var i = 0\n"
-            "  while i < n do\n"
-            "    if i == 2 then\n"
-            "      i = i + 2\n"
-            "    else\n"
-            "      i = i + 1\n"
-            "  return i\n"
-            "@main def main(): Unit =\n"
-            "  f(3)\n",
-            "(prog (def f (n:Int) Int (block (var i:? 0) (while (< i n) "
-            "(block (if (== i 2) (block (= i (+ i 2))) (block (= i (+ i "
-            "1)))))) (return i))) (@main def main () Unit (block (call f "
-            "3))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "def f(n: Int): Int =\n"
+      "  var i = 0\n"
+      "  while i < n do\n"
+      "    if i == 2 then\n"
+      "      i = i + 2\n"
+      "    else\n"
+      "      i = i + 1\n"
+      "  return i\n"
+      "@main def main(): Unit =\n"
+      "  f(3)\n",
+      "(prog (def f (n:Int) Int (block (var i:? 0) (while (< i n) "
+      "(block (if (== i 2) (block (= i (+ i 2))) (block (= i (+ i "
+      "1)))))) (return i))) (@main def main () Unit (block (call f "
+      "3))))");
 }
 
 UTEST(parser_scanner_layout, blocks_closed_at_end_of_file) {
@@ -311,15 +317,16 @@ UTEST(parser_scanner_layout, blocks_closed_at_end_of_file) {
 }
 
 UTEST(parser_scanner_layout, every_function_form) {
-  SOURCE_OK("import ifj26.*\n"
-            "def a() = 1\n"
-            "def b(x: Int, y: Double): String = \"s\"\n"
-            "def c(): Unit =\n"
-            "  ()\n"
-            "@main def main(): Unit = c()\n",
-            "(prog (def a () ? (block 1)) (def b (x:Int y:Double) String "
-            "(block \"s\")) (def c () Unit (block ())) "
-            "(@main def main () Unit (block (call c))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "def a() = 1\n"
+      "def b(x: Int, y: Double): String = \"s\"\n"
+      "def c(): Unit =\n"
+      "  ()\n"
+      "@main def main(): Unit = c()\n",
+      "(prog (def a () ? (block 1)) (def b (x:Int y:Double) String "
+      "(block \"s\")) (def c () Unit (block ())) "
+      "(@main def main () Unit (block (call c))))");
 }
 
 UTEST(parser_scanner_layout, expressions) {
@@ -336,34 +343,36 @@ UTEST(parser_scanner_layout, expressions) {
 /* ============================================ newlines and commas (scanner) */
 
 UTEST(parser_scanner_newlines, newlines_inside_parentheses) {
-  SOURCE_OK("import ifj26.*\n"
-            "def add(\n"
-            "  a: Int,\n"
-            "  b: Int\n"
-            "): Int = a + b\n"
-            "@main def main(): Unit =\n"
-            "  val x = (1 +\n"
-            "    2)\n"
-            "  print(add(\n"
-            "    x, 2))\n",
-            "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
-            "(@main def main () Unit (block (val x:? (+ 1 2)) "
-            "(call print (call add x 2)))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "def add(\n"
+      "  a: Int,\n"
+      "  b: Int\n"
+      "): Int = a + b\n"
+      "@main def main(): Unit =\n"
+      "  val x = (1 +\n"
+      "    2)\n"
+      "  print(add(\n"
+      "    x, 2))\n",
+      "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
+      "(@main def main () Unit (block (val x:? (+ 1 2)) "
+      "(call print (call add x 2)))))");
 }
 
 UTEST(parser_scanner_newlines, trailing_comma_before_newline) {
-  SOURCE_OK("import ifj26.*\n"
-            "def add(\n"
-            "  a: Int,\n"
-            "  b: Int,\n"
-            "): Int = a + b\n"
-            "@main def main(): Unit =\n"
-            "  print(add(\n"
-            "    1,\n"
-            "    2,\n"
-            "  ))\n",
-            "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
-            "(@main def main () Unit (block (call print (call add 1 2)))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "def add(\n"
+      "  a: Int,\n"
+      "  b: Int,\n"
+      "): Int = a + b\n"
+      "@main def main(): Unit =\n"
+      "  print(add(\n"
+      "    1,\n"
+      "    2,\n"
+      "  ))\n",
+      "(prog (def add (a:Int b:Int) Int (block (+ a b))) "
+      "(@main def main () Unit (block (call print (call add 1 2)))))");
 }
 
 UTEST(parser_scanner_newlines, trailing_comma_on_same_line) {
@@ -404,18 +413,19 @@ UTEST(parser_scanner_newlines, logical_line_cannot_start_with_operator) {
   SOURCE_OK(MAIN_HEADER "  val x = (1\n    - 2)\n",
             "(prog (@main def main () Unit (block (val x:? (- 1 2)))))");
   // Unary minus anywhere but at the start of a logical line is fine.
-  SOURCE_OK("import ifj26.*\n"
-            "def neg(a: Int): Int = -a\n"
-            "@main def main(): Unit =\n"
-            "  var x = -1\n"
-            "  x = -x\n"
-            "  (-x)\n"
-            "  print(-x)\n"
-            "  return -x\n",
-            "(prog (def neg (a:Int) Int (block (neg a))) "
-            "(@main def main () Unit (block (var x:? (neg 1)) "
-            "(= x (neg x)) (neg x) (call print (neg x)) "
-            "(return (neg x)))))");
+  SOURCE_OK(
+      "import ifj26.*\n"
+      "def neg(a: Int): Int = -a\n"
+      "@main def main(): Unit =\n"
+      "  var x = -1\n"
+      "  x = -x\n"
+      "  (-x)\n"
+      "  print(-x)\n"
+      "  return -x\n",
+      "(prog (def neg (a:Int) Int (block (neg a))) "
+      "(@main def main () Unit (block (var x:? (neg 1)) "
+      "(= x (neg x)) (neg x) (call print (neg x)) "
+      "(return (neg x)))))");
 }
 
 /* ================================================== syntax errors */
@@ -489,16 +499,16 @@ UTEST(parser_scanner_errors, lexical_errors_win) {
 
 /* ========================================== trial-submission regressions */
 
-#define SOURCE_ERROR_ANY2(source, code1, code2)                           \
-  do {                                                                    \
-    const ChildResult* run_ = run_source(source);                         \
-    EXPECT_TRUE(run_->status == (code1) || run_->status == (code2));      \
-    EXPECT_STREQ("", run_->out);                                          \
-    EXPECT_TRUE(has_error_prefix(run_->err, run_->status));               \
-    if (run_->status != (code1) && run_->status != (code2)) {             \
-      fprintf(stderr, "  child status: %d, out: %s, err: %s\n",           \
-              run_->status, run_->out, run_->err);                        \
-    }                                                                     \
+#define SOURCE_ERROR_ANY2(source, code1, code2)                               \
+  do {                                                                        \
+    const ChildResult* run_ = run_source(source);                             \
+    EXPECT_TRUE(run_->status == (code1) || run_->status == (code2));          \
+    EXPECT_STREQ("", run_->out);                                              \
+    EXPECT_TRUE(has_error_prefix(run_->err, run_->status));                   \
+    if (run_->status != (code1) && run_->status != (code2)) {                 \
+      fprintf(stderr, "  child status: %d, out: %s, err: %s\n", run_->status, \
+              run_->out, run_->err);                                          \
+    }                                                                         \
   } while (0)
 
 /* Finding A (test 17): leading zeros in Int literals must fail with 1 or 2. */
@@ -524,10 +534,12 @@ UTEST(parser_scanner_trial, prolog_underscore_wildcard_is_syntax_error) {
 UTEST(parser_scanner_trial, lone_underscore_rejected) {
   SOURCE_ERROR(MAIN_HEADER "  val _ = 5\n  print(1)\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  var _ = 1\n  _ = 2\n  print(_)\n", ERR_SYNTAX);
-  SOURCE_ERROR("import ifj26.*\ndef _(): Unit = ()\n@main def main(): Unit = ()\n",
-               ERR_SYNTAX);
-  SOURCE_ERROR("import ifj26.*\ndef f(_: Int): Unit = ()\n@main def main(): Unit = ()\n",
-               ERR_SYNTAX);
+  SOURCE_ERROR(
+      "import ifj26.*\ndef _(): Unit = ()\n@main def main(): Unit = ()\n",
+      ERR_SYNTAX);
+  SOURCE_ERROR(
+      "import ifj26.*\ndef f(_: Int): Unit = ()\n@main def main(): Unit = ()\n",
+      ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  print(_)\n", ERR_SYNTAX);
 }
 
@@ -542,10 +554,12 @@ UTEST(parser_scanner_trial, underscore_identifiers_stay_valid) {
 
 /* Finding C (test 82): digits followed by letters/strings are two tokens,
  * so invalid placement must fail with syntax error 2, not lexical error 1. */
-UTEST(parser_scanner_trial, digits_followed_by_letter_or_string_is_syntax_error) {
+UTEST(parser_scanner_trial,
+      digits_followed_by_letter_or_string_is_syntax_error) {
   SOURCE_ERROR(MAIN_HEADER "  val 1abc = 5\n  print(1)\n", ERR_SYNTAX);
-  SOURCE_ERROR("import ifj26.*\ndef 2f(): Int = 1\n@main def main(): Unit = ()\n",
-               ERR_SYNTAX);
+  SOURCE_ERROR(
+      "import ifj26.*\ndef 2f(): Int = 1\n@main def main(): Unit = ()\n",
+      ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  print(5\"a\")\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  val x = 1e5e5\n", ERR_SYNTAX);
   SOURCE_ERROR(MAIN_HEADER "  val x = 1_000 +\n", ERR_SYNTAX);
@@ -598,12 +612,13 @@ UTEST(parser_scanner_trial, numeric_literal_forms_and_builtins) {
 
 /* Finding F (tests 203, 204, 264): single-line and multi-line raw strings. */
 UTEST(parser_scanner_trial, triple_quoted_strings_single_and_multiline) {
-  SOURCE_OK(MAIN_HEADER
-            "  val a = \"\"\"Hello\"\"\"\n"
-            "  val b = \"\"\"\"\"\"\n"
-            "  val c = \"\"\"say \"hi\" now\"\"\"\n",
-            "(prog (@main def main () Unit (block "
-            "(val a:? \"Hello\") (val b:? \"\") (val c:? \"say \"hi\" now\"))))");
+  SOURCE_OK(
+      MAIN_HEADER
+      "  val a = \"\"\"Hello\"\"\"\n"
+      "  val b = \"\"\"\"\"\"\n"
+      "  val c = \"\"\"say \"hi\" now\"\"\"\n",
+      "(prog (@main def main () Unit (block "
+      "(val a:? \"Hello\") (val b:? \"\") (val c:? \"say \"hi\" now\"))))");
   SOURCE_OK(MAIN_HEADER
             "  val s = \"\"\"A\n"
             " hoj s\\nvete\n"

@@ -24,24 +24,25 @@
 #define EXPR_OK(tokens, expected) \
   EXPECT_CHILD_OK(run_tokens(PARSE_EXPR, tokens, NULL, 0), expected)
 
-#define EXPR_SYNTAX_ERROR(tokens, message) \
-  EXPECT_CHILD_ERROR(run_tokens(PARSE_EXPR, tokens, NULL, 0), ERR_SYNTAX, message)
+#define EXPR_SYNTAX_ERROR(tokens, message)                                \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_EXPR, tokens, NULL, 0), ERR_SYNTAX, \
+                     message)
 
 /* Syntax error whose message contains `fragment` (the exact wording of the
  * precedence analysis messages is not part of the test). */
-#define EXPR_SYNTAX_ERROR_WITH(tokens, fragment)                           \
-  do {                                                                     \
-    const ChildResult* run_ = run_tokens(PARSE_EXPR, tokens, NULL, 0);     \
-    EXPECT_CHILD_ERROR(run_, ERR_SYNTAX, NULL);                            \
-    EXPECT_TRUE(strstr(run_->err, fragment) != NULL);                      \
-    if (strstr(run_->err, fragment) == NULL) {                             \
-      fprintf(stderr, "  tokens: %s\n  stderr: %s\n", tokens, run_->err);  \
-    }                                                                      \
+#define EXPR_SYNTAX_ERROR_WITH(tokens, fragment)                          \
+  do {                                                                    \
+    const ChildResult* run_ = run_tokens(PARSE_EXPR, tokens, NULL, 0);    \
+    EXPECT_CHILD_ERROR(run_, ERR_SYNTAX, NULL);                           \
+    EXPECT_TRUE(strstr(run_->err, fragment) != NULL);                     \
+    if (strstr(run_->err, fragment) == NULL) {                            \
+      fprintf(stderr, "  tokens: %s\n  stderr: %s\n", tokens, run_->err); \
+    }                                                                     \
   } while (0)
 
-#define EXPR_INTERNAL_ERROR(tokens, fail, after, message)                 \
-  EXPECT_CHILD_ERROR(run_tokens(PARSE_EXPR, tokens, fail, after),         \
-                     ERR_COMPILER_INTERNAL,                               \
+#define EXPR_INTERNAL_ERROR(tokens, fail, after, message)         \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_EXPR, tokens, fail, after), \
+                     ERR_COMPILER_INTERNAL,                       \
                      "Internal compiler error: " message "\n")
 
 #define NO_RULE "couldn't find a rule"
@@ -145,12 +146,12 @@ UTEST(parser_expr_binary, higher_level_binds_first) {
       char tokens[64];
       char expected[96];
       snprintf(tokens, sizeof(tokens), "a %s b %s c EOL", low, high);
-      snprintf(expected, sizeof(expected), "(%s a (%s b c)) @ end of line",
-               low, high);
+      snprintf(expected, sizeof(expected), "(%s a (%s b c)) @ end of line", low,
+               high);
       EXPR_OK(tokens, expected);
       snprintf(tokens, sizeof(tokens), "a %s b %s c EOL", high, low);
-      snprintf(expected, sizeof(expected), "(%s (%s a b) c) @ end of line",
-               low, high);
+      snprintf(expected, sizeof(expected), "(%s (%s a b) c) @ end of line", low,
+               high);
       EXPR_OK(tokens, expected);
     }
   }
@@ -215,7 +216,8 @@ UTEST(parser_expr_binary, relational_inside_equality) {
 UTEST(parser_expr_binary, long_mixed_expression) {
   EXPR_OK("a + b * c - d / e == f * g + h EOL",
           "(== (- (+ a (* b c)) (/ d e)) (+ (* f g) h)) @ end of line");
-  EXPR_OK("1 + 2.5 * \"s\" - x EOL", "(- (+ 1 (* 2.5d \"s\")) x) @ end of line");
+  EXPR_OK("1 + 2.5 * \"s\" - x EOL",
+          "(- (+ 1 (* 2.5d \"s\")) x) @ end of line");
 }
 
 /* ---------------------------------------------------------- unary minus */
@@ -445,9 +447,9 @@ UTEST(parser_expr_errors, empty_expression) {
 
 UTEST(parser_expr_errors, unexpected_token) {
   static const char* const TOKENS[] = {
-      "else",   "=",      ":",    ".",   "INDENT", "DEDENT", "EOF",
-      "ERROR",  "def",    "var",  "val", "if",     "while",  "return",
-      "import", "@main",  "Int",  "Double", "String", "Unit", "Boolean",
+      "else",   "=",     ":",   ".",      "INDENT", "DEDENT", "EOF",
+      "ERROR",  "def",   "var", "val",    "if",     "while",  "return",
+      "import", "@main", "Int", "Double", "String", "Unit",   "Boolean",
   };
   for (size_t i = 0; i < sizeof(TOKENS) / sizeof(TOKENS[0]); i++) {
     char tokens[64];

@@ -3,6 +3,7 @@
 // Authors: Dominik Pazdera (xpazded00)
 // Standard: C99
 // main file for IFJ_IAL_compiler
+
 #include <stdbool.h>
 
 #include "ast.h"

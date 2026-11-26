@@ -1,3 +1,9 @@
+// utils.c
+// IFJ_IAL_compiler, 18. 10. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Utility implementations for the IFJ26 compiler.
+
 #include "utils.h"
 
 #include <string.h>
