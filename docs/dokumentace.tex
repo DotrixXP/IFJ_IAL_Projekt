@@ -135,15 +135,183 @@ Brno, \today
 \section{Syntax analysis}
 \label{Syntax analysis}
 
+\newpage
 \subsection{LL grammar}
 \label{LL grammar}
 
+\begin{grammar}
+\rul{prog}              & \nt{prog}           & \nt{eol-opt} \T{import} \T{ifj26} \T{.} \T{*} \T{EOL} \nt{top-func-list} \T{EOF} \\[4pt]
+\rul{top-func-list}     & \nt{top-func-list}  &  \nt{main-opt} \nt{func-def} \nt{top-func-list} \\
+\rul{top-func-list-eps} &                     & \eps \\[4pt]
+\rul{main-opt}          & \nt{main-opt}       & \T{@main} \nt{eol-opt} \\
+\rul{main-opt-eps}      &                     & \eps \\[4pt]
+\rul{eol-opt}           & \nt{eol-opt}        & \T{EOL} \\
+\rul{eol-opt-eps}       &                     & \eps \\[4pt]
+\rul{func-def}          & \nt{func-def}       & \T{def} \T{id} \T{(}\nt{params}\T{)} \nt{type-opt} \T{=} \nt{func-body} \\[4pt]
+\rul{func-body-line}    & \nt{func-body}      & \nt{expr} \T{EOL} \\
+\rul{func-body-block}   &                     & \T{EOL} \nt{block} \\[4pt]
+\rul{params}            & \nt{params}         & \nt{param} \nt{param-list} \\
+\rul{params-eps}        &                     & \eps \\[4pt]
+\rul{param}             & \nt{param}          & \T{id} \T{:} \nt{type} \\[4pt]
+\rul{type-int}          & \nt{type}           & \T{Int} \\
+\rul{type-double}       &                     & \T{Double} \\
+\rul{type-string}       &                     & \T{String} \\
+\rul{type-unit}         &                     & \T{Unit} \\
+\rul{type-boolean}      &                     & \T{Boolean} \\[4pt]
+\rul{param-list}        & \nt{param-list}     & \T{,} \nt{params} \\
+\rul{param-list-eps}    &                     & \eps \\[4pt]
+\rul{type-opt}          & \nt{type-opt}       & \T{:} \nt{type} \\
+\rul{type-opt-eps}      &                     & \eps \\[4pt]
+\rul{func-call}         & \nt{func-call}      & \T{id} \T{(}\nt{args}\T{)} \\[4pt]
+\rul{args}              & \nt{args}           & \nt{expr} \nt{arg-list} \\
+\rul{args-eps}          &                     & \eps \\[4pt]
+\rul{arg-list}          & \nt{arg-list}       & \T{,} \nt{args} \\
+\rul{arg-list-eps}      &                     & \eps \\[4pt]
+\rul{block}             & \nt{block}          & \T{INDENT} \nt{statement} \nt{statement-list} \T{DEDENT} \\[4pt]
+\rul{statement-inst}    & \nt{statement}      & \nt{simple-stmt} \nt{line-end} \\
+\rul{statement-if}      &                     & \nt{if} \\
+\rul{statement-while}   &                     & \nt{while} \\[4pt]
+\rul{statement-list}    & \nt{statement-list} & \nt{statement} \nt{statement-list} \\
+\rul{statement-list-eps}&                     & \eps \\[4pt]
+\rul{simple-stmt-var}   & \nt{simple-stmt}    & \nt{var-def} \\
+\rul{simple-stmt-assign}&                     & \nt{assignment} \\
+\rul{simple-stmt-expr}  &                     & \nt{stmt-expr} \\
+\rul{simple-stmt-return}&                     & \nt{return} \\[4pt]
+\rul{line-end-semi}     & \nt{line-end}       & \T{;} \nt{eol-opt} \\
+\rul{line-end-eol}      &                     & \T{EOL} \\[4pt]
+\rul{var-def}           & \nt{var-def}        & \nt{mutability} \T{id} \nt{type-opt} \T{=} \nt{expr} \\[4pt]
+\rul{mutability-var}    & \nt{mutability}     & \T{var} \\
+\rul{mutability-val}    &                     & \T{val} \\[4pt]
+\rul{assignment}        & \nt{assignment}     & \T{id} \T{=} \nt{expr} \\[4pt]
+\rul{return}            & \nt{return}         & \T{return} \nt{expr-opt} \\[4pt]
+\rul{expr-opt}          & \nt{expr-opt}& \nt{expr} \\
+\rul{expr-opt-eps}&     & \eps \\[4pt]
+\rul{if}                & \nt{if}             & \T{if} \nt{expr} \T{then} \T{EOL} \nt{block} \nt{else-opt} \\[4pt]
+\rul{else-opt}          & \nt{else-opt}       & \T{else} \nt{else-body}\\
+\rul{else-opt-eps}      &                     & \eps\\[4pt]
+\rul{else-body}         & \nt{else-body}      & \nt{if}\\
+\rul{else-body-eol}     &                     & \T{EOL} \nt{block}\\[4pt]
+\rul{while}             & \nt{while}          & \T{while} \nt{expr} \T{do} \T{EOL} \nt{block} \\[4pt]
+\end{grammar}
+
+\noindent
+\nt{expr} is not expanded in the LL grammar, it is handled by the precedence analysis.
+An operand of \nt{expr} can be \nt{func-call} (rule \R{func-call}), which the precedence analysis
+parses by recursive descent.
+
+\begin{itemize}
+    \item Empty(\nt{expr}) = false
+    \item First(\nt{expr}) = \set{\FirstExpr}
+    \item Follow(\nt{expr}) = \set{\FollowExpr}
+\end{itemize}
+
+\noindent
+\nt{stmt-expr} is the same as \nt{expr} but it cannot start with unary operators, because logical line cannot start with operator.\\
+First(\nt{stmt-expr}) = \set{\FirstStmtExpr}
+
+\begin{landscape}
+\thispagestyle{empty}% the page number is set below the table, in landscape orientation
 \subsection{LL table}
 \label{LL table}
+
+\vfill
+
+{\scriptsize\centering
+\setlength{\tabcolsep}{1pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{|l|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|C|}
+\hline
+                    & \Th{import} & \Th{ifj26} & \Th{.} & \Th{*} & \Th{@main} & \Th{def} & \Th{EOF} & \Th{EOL} & \Th{id} & \Th{(} & \Th{)} & \Th{:} & \Th{=} & \Th{,} & \Th{Int} & \Th{Double} & \Th{String} & \Th{Unit} & \Th{Boolean} & \Th{INDENT} & \Th{DEDENT} & \Th{;} & \Th{var} & \Th{val} & \Th{return} & \Th{if} & \Th{then} & \Th{else} & \Th{while} & \Th{do} & \Th{int-lit} & \Th{double-lit} & \Th{string-lit} & \Th{-} & \Th{!} & \Th{true} & \Th{false}\\ \hline
+\nt{prog}           & \R{prog}    &            &        &        &            &          &          & \R{prog} &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{top-func-list}  &             &            &        &        &\R{top-func-list}&\R{top-func-list}&\R{top-func-list-eps}&          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{main-opt}       &             &            &        &        &\R{main-opt}&\R{main-opt-eps}&          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{eol-opt}        &\R{eol-opt-eps}&            &        &        &            &\R{eol-opt-eps}&       &\R{eol-opt}&\R{eol-opt-eps}&\R{eol-opt-eps}&        &        &        &        &          &             &             &           &             &          &\R{eol-opt-eps}&        &\R{eol-opt-eps}&\R{eol-opt-eps}&\R{eol-opt-eps}&\R{eol-opt-eps}&  &           &\R{eol-opt-eps}&    &\R{eol-opt-eps}&\R{eol-opt-eps}&\R{eol-opt-eps}&      &       & \R{eol-opt-eps} & \R{eol-opt-eps}\\ \hline
+\nt{func-def}       &             &            &        &        &            &\R{func-def}&          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{func-body}      &             &            &        &        &            &          &          &\R{func-body-block}&\R{func-body-line}&\R{func-body-line}&    &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &    &\R{func-body-line}&\R{func-body-line}&\R{func-body-line}&\R{func-body-line} & \R{func-body-line} & \R{func-body-line} & \R{func-body-line}\\ \hline
+\nt{params}         &             &            &        &        &            &          &          &          &\R{params}&        &\R{params-eps}&        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{param}          &             &            &        &        &            &          &          &          &\R{param}&        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{type}           &             &            &        &        &            &          &          &          &         &        &        &        &        &        &\R{type-int}&\R{type-double}&\R{type-string}&\R{type-unit}&\R{type-boolean}&             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{param-list}     &             &            &        &        &            &          &          &          &         &        &\R{param-list-eps}&        &        &\R{param-list}&          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{type-opt}       &             &            &        &        &            &          &          &          &         &        &        &\R{type-opt}&\R{type-opt-eps}&        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{func-call}      &             &            &        &        &            &          &          &          &\R{func-call}&        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{args}           &             &            &        &        &            &          &          &          &\R{args} &\R{args}&\R{args-eps}&        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         & \R{args}     & \R{args}        & \R{args}        & \R{args}  & \R{args}  & \R{args}  & \R{args}  \\ \hline
+\nt{arg-list}       &             &            &        &        &            &          &          &          &         &        &\R{arg-list-eps}&        &        &\R{arg-list}&          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{block}          &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &\R{block}&             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{statement}      &             &            &        &        &            &          &          &          &\R{statement-inst}&\R{statement-inst}&        &        &        &        &          &             &             &           &             &      &             &        &\R{statement-inst}&\R{statement-inst}&\R{statement-inst}&\R{statement-if}&     &           &\R{statement-while}&       &\R{statement-inst}&\R{statement-inst}&\R{statement-inst}&      &       & \R{statement-inst} & \R{statement-inst}\\ \hline
+\nt{statement-list} &             &            &        &        &            &          &          &          &\R{statement-list}&\R{statement-list}&        &        &        &        &          &             &             &           &             &             &\R{statement-list-eps}&        &\R{statement-list}&\R{statement-list}&\R{statement-list}&\R{statement-list}&           &           &\R{statement-list}&         &\R{statement-list}&\R{statement-list}&\R{statement-list}&     &      & \R{statement-list} & \R{statement-list}\\ \hline
+\nt{simple-stmt}    &             &            &        &        &            &          &          &          &\R{simple-stmt-assign}/\allowbreak\R{simple-stmt-expr}&\R{simple-stmt-expr}&        &        &        &        &          &             &             &           &             &             &             &        &\R{simple-stmt-var}&\R{simple-stmt-var}&\R{simple-stmt-return}&         &           &           &            &         &\R{simple-stmt-expr}&\R{simple-stmt-expr}&\R{simple-stmt-expr}&       &       & \R{simple-stmt-expr} & \R{simple-stmt-expr}\\ \hline
+\nt{line-end}       &             &            &        &        &            &          &          &\R{line-end-eol}&         &        &        &        &        &        &          &             &             &           &             &             &             &\R{line-end-semi}&          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{var-def}        &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &\R{var-def}&\R{var-def}&             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{mutability}     &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &\R{mutability-var}&\R{mutability-val}&             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{assignment}     &             &            &        &        &            &          &          &          &\R{assignment}&        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{return}         &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &\R{return}&         &           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{expr-opt}       &             &            &        &        &            &          &          &\R{expr-opt-eps}&\R{expr-opt}&\R{expr-opt}&        &        &        &        &          &             &             &           &             &             &             &\R{expr-opt-eps}&     &          &             &         &           &           &            &         &\R{expr-opt}&\R{expr-opt}&\R{expr-opt}&\R{expr-opt} & \R{expr-opt} & \R{expr-opt} & \R{expr-opt}\\ \hline
+\nt{if}             &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &\R{if}&           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{else-opt}       &             &            &        &        &            &          &          &          &\R{else-opt-eps}&\R{else-opt-eps}&        &        &        &        &          &             &             &           &             &             &\R{else-opt-eps}&        &\R{else-opt-eps}&\R{else-opt-eps}&\R{else-opt-eps}&\R{else-opt-eps}&           &\R{else-opt}&\R{else-opt-eps}&         &\R{else-opt-eps}&\R{else-opt-eps}&\R{else-opt-eps}&      &      &\R{else-opt-eps}&\R{else-opt-eps}\\ \hline
+\nt{else-body}      &             &            &        &        &            &          &          &\R{else-body-eol}&         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &\R{else-body}&           &           &            &         &              &                 &                 &         &  &  & \\ \hline
+\nt{while}          &             &            &        &        &            &          &          &          &         &        &        &        &        &        &          &             &             &           &             &             &             &        &          &          &             &         &           &           &\R{while}&         &              &                 &                 &         &  &  & \\ \hline
+\end{tabular}
+\par}
+\vfill
+
+% AI-generated by Claude Opus 5.5: "make the page number be the same orientation as the table"
+% page number at the bottom of the landscape page, \footskip below the text like a normal footer
+\noindent\makebox[\linewidth]{\raisebox{-\footskip}[0pt][0pt]{\thepage}}
+\end{landscape}
+
+\subsection*{LL(1) conflict}
+Cell [\nt{simple-stmt}, \T{id}] violates LL1 grammar with two conflicting rules.
+In this scenario parser looks at the next token and picks the rule based on that token.
+If the next token is \T{=}  rule \R{assignment} is used, otherwise it's treated as an expresion.
 
 \subsection{Precedence analysis}
 \label{Precedence analysis}
 
+\begin{center}
+\begin{NiceTabular}{H*{15}{P}}[hvlines]
+       & \T{-t} & \T{*}  & \T{/}  & \T{+}  & \T{-}  & \T{<}  & \T{<=} & \T{>}  & \T{>=} & \T{==} & \T{!=} & \T{(}  & \T{)}  & \T{i}  & \T{\$} \\
+\T{-t} & < & > & > & > & > & > & > & > & > & > & > & < & > & < & > \\
+\T{*}  & < & > & > & > & > & > & > & > & > & > & > & < & > & < & > \\
+\T{/}  & < & > & > & > & > & > & > & > & > & > & > & < & > & < & > \\
+\T{+}  & < & < & < & > & > & > & > & > & > & > & > & < & > & < & > \\
+\T{-}  & < & < & < & > & > & > & > & > & > & > & > & < & > & < & > \\
+\T{<}  & < & < & < & < & < &   &   &   &   & > & > & < & > & < & > \\
+\T{<=} & < & < & < & < & < &   &   &   &   & > & > & < & > & < & > \\
+\T{>}  & < & < & < & < & < &   &   &   &   & > & > & < & > & < & > \\
+\T{>=} & < & < & < & < & < &   &   &   &   & > & > & < & > & < & > \\
+\T{==} & < & < & < & < & < & < & < & < & < &   &   & < & > & < & > \\
+\T{!=} & < & < & < & < & < & < & < & < & < &   &   & < & > & < & > \\
+\T{(}  & < & < & < & < & < & < & < & < & < & < & < & < & = & < &   \\
+\T{)}  &   & > & > & > & > & > & > & > & > & > & > &   & > &   & > \\
+\T{i}  &   & > & > & > & > & > & > & > & > & > & > &   & > &   & > \\
+\T{\$} & < & < & < & < & < & < & < & < & < & < & < & < &   & < &   \\
+\end{NiceTabular}
+\end{center}
+
+\begin{longtable}{@{}r@{\quad}l@{\ $\rightarrow$\ }l@{}}
+\toprule \# & & \\ \midrule
+\prul{id}  & $E$ & \T{i} \\
+\prul{add} & $E$ & $E$ \T{+} $E$ \\
+\prul{sub} & $E$ & $E$ \T{-} $E$ \\
+\prul{mul} & $E$ & $E$ \T{*} $E$ \\
+\prul{div} & $E$ & $E$ \T{/} $E$ \\
+\prul{par} & $E$ & \T{(} $E$ \T{)} \\
+\prul{neg} & $E$ & \T{-t} $E$ \\
+\prul{lt}  & $E$ & $E$ \T{<} $E$ \\
+\prul{lte} & $E$ & $E$ \T{<=} $E$ \\
+\prul{gt}  & $E$ & $E$ \T{>} $E$ \\
+\prul{gte} & $E$ & $E$ \T{>=} $E$ \\
+\prul{eq}  & $E$ & $E$ \T{==} $E$ \\
+\prul{neq} & $E$ & $E$ \T{!=} $E$ \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+    \item End of expression (\T{\$}) is any terminal from Follow(expr) = \set{\FollowExpr}; \T{)} only if there is no matching \T{(} on the stack. That way cell [\T{\$}, \T{)}] is still counted as an error and function call can end with \T{)} at the same time.
+    \item Function calls are processed with recursive descent according to the rules \nt{func-call} (\R{func-call}), \nt{args} (\R{args}) and \nt{arg-list} (\R{arg-list}). This allows precedence analysis to treat function calls as \T{i}. Since arguments are expressions, they are resolved with recursive precedence analysis.
+\end{itemize}
+
+\newpage
 \section{Modules}
 \label{Modules}
 
