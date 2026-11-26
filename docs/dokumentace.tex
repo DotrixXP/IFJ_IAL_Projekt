@@ -11,6 +11,8 @@
 \usepackage{collcell}
 \usepackage[tableposition=top]{caption}
 \usepackage{hyperref}
+\usepackage{multicol}
+\usepackage{enumitem}
 \hypersetup{hidelinks}
 
 % Notation
@@ -161,20 +163,27 @@ Staníček Matěj:
 \noindent
 Shared work: testing, code reviews, reviewing pull requests, planning
 
+\newpage
 \section{Collaboration}
 \label{Collaboration}
+Collaboration has been mainly kept up through near constant discord communication and weekly in-person meetings, on which we presented previous work to each other and handed out new tasks to finish by the next meeting.
 
 \subsection{Code reviews and pull requests}
 \label{Code reviews and pull requests}
+Code review happened mainly in person on the aforementioned meetings, but also upon submitting a pull request for a "more important" part the code had to be reviewed by another collaborator before it could be accepted.
 
 \subsection{Testing}
 \label{Testing}
+Testing was done mainly by unit tests, which were created using the utest.h library.
+There are over 830 test cases, most of which were created using generative AI.
 
 \subsection{Code formatting}
 \label{Code formatting}
+A unified code format was kept through clang-format using the LLVM style.
 
 \section{Architecture}
 \label{Architecture}
+\includegraphics[scale=0.8]{imgs/architecture_diagram.pdf}
 
 \section{Lexical analyzer}
 \label{Lexical analyzer}
@@ -379,6 +388,9 @@ If the next token is \T{=} rule \R{assignment} is used, otherwise it's treated a
 \prul{gte} & $E$ & $E$ \T{>=} $E$ \\
 \prul{eq}  & $E$ & $E$ \T{==} $E$ \\
 \prul{neq} & $E$ & $E$ \T{!=} $E$ \\
+\prul{not} & $E$ & \T{!} $E$ \\
+\prul{and} & $E$ & $E$ \T{\&\&} $E$ \\
+\prul{or}  & $E$ & $E$ \T{||} $E$ \\
 \end{grammar}
 
 \noindent
@@ -388,10 +400,37 @@ Function calls are processed with recursive descent according to the rules \nt{f
 
 \newpage
 \section{Modules}
+
+\begin{multicols}{2}
+\setlength{\columnsep}{1.5em}
+\begin{itemize}[leftmargin=1.2em, itemsep=0.5em, parsep=0pt, topsep=0pt]
+  \item \textbf{arena.c/h} Arena memory allocator implementation.
+  %\parbox{\linewidth}{\item \textbf{ast.c/h } Abstract syntax tree implementation.}
+  \item \textbf{ast.c/h } Abstract syntax tree implementation.
+  \item \textbf{builtin\_func\_transl.c/h } Helper module for generating IFJcode26 equivalents of builtin IFJ26 functions.
+  \item \textbf{codegen.c/h } IFJcode26 code generation from an AST tree containing a complete program structure.
+  \item \textbf{dynamic\_string.c/h } Helper module for creation and management of dynamic strings.
+  \item \textbf{error\_handler.c/h } Unified error handler module.
+  \item \textbf{function\_list.c/h } Helper module for managing a list of functions from the IFJ26 source file; used inside scanner.
+  \item \textbf{hashtable.c/h } Hash table implementation.
+  \item \textbf{parser.c/h} Parser module that completes an AST tree using syntactic analysis over incoming tokens through LL grammar.
+  \item \textbf{parser\_expr.c} Module for parsing expression using precedence analysis.
+  \item \textbf{scanner.c/h } Module for scanning tokens from stdin
+  \item \textbf{semantic.c/h } Module for performing semantic analysis over an AST tree.
+  \item \textbf{stack.c/h } Helper module containing an universal stack structure.
+  \item \textbf{symtable.c/h } Symbol table implementation
+  \item \textbf{utils.c/h} Helper module (containing only a single utility for translating lexemes into tokens)
+  \item \textbf{types.h} Header defining data types for ast parser codegen and scanner
+\end{itemize}
+
+\end{multicols}
+
 \label{Modules}
 
 \section{Use of AI}
 \label{Use of AI}
+AI has been mainly used for generation of tests and for limited code review to check for bugs that might have been missed at first glance.
+Purely AI-Generated code is very limited, mainly for very trivial solutions.
 
 \newpage
 Add bibtex bibliography with refs.bib
