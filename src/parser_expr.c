@@ -15,24 +15,33 @@
 
 typedef enum { GT, LT, EQ, ERR } Precedence;
 
-#define PREC_TABLE_SIZE 15
+#define PREC_TABLE_SIZE 18
 
 static const Precedence PREC_TABLE[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {
-    {LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
-    {LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
-    {LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, ERR, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, ERR, LT, GT, LT, GT},
-    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, EQ, LT, ERR},
-    {ERR, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, ERR, GT, ERR, GT},
-    {ERR, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, ERR, GT, ERR, GT},
-    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, LT, ERR}};
+    {LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, GT, GT, LT, GT, LT,
+     GT},
+    {LT, LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, GT, GT, LT, GT, LT,
+     GT},
+    {LT, LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, GT, GT, LT, GT, LT,
+     GT},
+    {LT, LT, LT, LT, LT, LT, ERR, ERR, ERR, ERR, GT, GT, GT, GT, LT, GT, LT,
+     GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, ERR, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, ERR, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, GT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, GT, LT, GT, LT, GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, EQ, LT, ERR},
+    {ERR, ERR, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, ERR, GT, ERR,
+     GT},
+    {ERR, ERR, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, GT, ERR, GT, ERR,
+     GT},
+    {LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, LT, ERR, LT, ERR}};
 
 typedef enum {
   GENERIC_TOKEN,  // operators, parentheses,...
@@ -58,8 +67,7 @@ __attribute__((noreturn))
  * @param tkn token used to get the location where the error stems from
  * @param msg string describing the cause of the error
  */
-static void
-expression_error(Token tkn, const char* msg) {
+static void expression_error(Token tkn, const char* msg) {
   char buff[512];
   snprintf(buff, sizeof(buff), "%lu:%lu: %s", (unsigned long)tkn.line,
            (unsigned long)tkn.horizontal_pos, msg);
@@ -102,9 +110,8 @@ __attribute__((noreturn))
  * @param msg_pt2 infix inbetween the tokens
  * @param tkn2 second token whichs comparison lead to an error
  */
-static void
-cmp_error(const char* msg_pt1, ExpressionToken tkn1, const char* msg_pt2,
-          ExpressionToken tkn2) {
+static void cmp_error(const char* msg_pt1, ExpressionToken tkn1,
+                      const char* msg_pt2, ExpressionToken tkn2) {
   char buff[512];
   snprintf(buff, sizeof(buff), "%lu:%lu: %s %s %s %s",
            (unsigned long)tkn2.token.line,
@@ -118,6 +125,7 @@ cmp_error(const char* msg_pt1, ExpressionToken tkn1, const char* msg_pt2,
  * precedence table
  */
 static const ExpressionToken TABLE_ORDER[PREC_TABLE_SIZE] = {
+    {.type = GENERIC_TOKEN, .token.type = TOKEN_NOT},
     {.type = UNARY_MINUS},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_MULTIPLY},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_DIVIDE},
@@ -129,6 +137,8 @@ static const ExpressionToken TABLE_ORDER[PREC_TABLE_SIZE] = {
     {.type = GENERIC_TOKEN, .token.type = TOKEN_GTE},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_EQ},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_NEQ},
+    {.type = GENERIC_TOKEN, .token.type = TOKEN_AND},
+    {.type = GENERIC_TOKEN, .token.type = TOKEN_OR},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_LPAREN},
     {.type = GENERIC_TOKEN, .token.type = TOKEN_RPAREN},
     {.type = IDENTIFIER},
@@ -187,7 +197,7 @@ typedef struct {
   ExpressionToken tokens[MAX_TOKENS_IN_A_RULE];
 } Rule;
 
-#define RULE_CNT 13
+#define RULE_CNT 16
 static const Rule RULES[RULE_CNT] = {
     {.token_cnt = 1, {{.type = IDENTIFIER}}},  // 1.  E->i
     {.token_cnt = 3,
@@ -236,6 +246,17 @@ static const Rule RULES[RULE_CNT] = {
      {{.type = NONTERMINAL},
       {.type = GENERIC_TOKEN, .token.type = TOKEN_NEQ},
       {.type = NONTERMINAL}}},  // 13. E->E!=E
+    {.token_cnt = 2,
+     {{.type = GENERIC_TOKEN, .token.type = TOKEN_NOT},
+      {.type = NONTERMINAL}}},  // 14. E->!E
+    {.token_cnt = 3,
+     {{.type = NONTERMINAL},
+      {.type = GENERIC_TOKEN, .token.type = TOKEN_AND},
+      {.type = NONTERMINAL}}},  // 15. E->E&&E
+    {.token_cnt = 3,
+     {{.type = NONTERMINAL},
+      {.type = GENERIC_TOKEN, .token.type = TOKEN_OR},
+      {.type = NONTERMINAL}}},  // 16. E->E||E
 };
 
 typedef struct PushdownItem PushdownItem;
@@ -496,6 +517,10 @@ static void reduce(PushdownStack* pushdown_stack,
         case TOKEN_LIT_STRING:
           node = ast_create_literal(ast, &top_item->item.token, TYPE_STRING);
           break;
+        case TOKEN_KW_FALSE:
+        case TOKEN_KW_TRUE:
+          node = ast_create_literal(ast, &top_item->item.token, TYPE_BOOL);
+          break;
         default:
           node =
               ast_create_identifier(ast, &top_item->item.token, TYPE_UNKNOWN);
@@ -539,6 +564,26 @@ static void reduce(PushdownStack* pushdown_stack,
                    "parser_expr.c->reduce(): failed to create a node for unary "
                    "operation in E->-tE reduce rule.");
       // remove the top item and replace it with the one with the unary minus
+      // applied
+      orderedexpression_stack_pop(expr_stack);
+      orderedexpression_stack_push(node, expr_stack);
+      break;
+    case 13:;  // 14. E->!E
+               // top token is E, so get the !
+      PushdownItem* negation_item = top_item->prev;
+      tkn_for_nonterminal_postition =
+          (Token){.horizontal_pos = top_item->prev->item.token.horizontal_pos,
+                  .line = top_item->prev->item.token.line};
+      // apply the negation to the item thats at the top of the
+      // OrderedExpressionStack
+      node = ast_create_unary_op(ast, &negation_item->item.token,
+                                 expr_stack->top->node);
+      token_free(&negation_item->item.token);
+      if (node == NULL)
+        error_exit(ERR_COMPILER_INTERNAL,
+                   "parser_expr.c->reduce(): failed to create a node for unary "
+                   "operation in E->!E reduce rule.");
+      // remove the top item and replace it with the one with the negation
       // applied
       orderedexpression_stack_pop(expr_stack);
       orderedexpression_stack_push(node, expr_stack);
@@ -671,6 +716,9 @@ AstNode* parse_expr(Parser* parser) {
         case TOKEN_GTE:
         case TOKEN_EQ:
         case TOKEN_NEQ:
+        case TOKEN_NOT:
+        case TOKEN_AND:
+        case TOKEN_OR:
           input_tkn.type = GENERIC_TOKEN;
           input_tkn.token = parser->current;
           break;
@@ -702,6 +750,8 @@ AstNode* parse_expr(Parser* parser) {
         case TOKEN_LIT_DOUBLE:
         case TOKEN_LIT_INT:
         case TOKEN_LIT_STRING:
+        case TOKEN_KW_TRUE:
+        case TOKEN_KW_FALSE:
         case TOKEN_IDENTIFIER:
           input_tkn.type = IDENTIFIER;
           input_tkn.token = parser->current;

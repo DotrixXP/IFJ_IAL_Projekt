@@ -1,3 +1,9 @@
+// symtable.c
+// IFJ_IAL_compiler, 2. 11. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Implementation of symbol table.
+
 #include "symtable.h"
 
 #include <stdio.h>

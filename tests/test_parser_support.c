@@ -43,25 +43,50 @@ typedef struct {
 } Word;
 
 static const Word WORDS[] = {
-    {"EOF", TOKEN_EOF},         {"EOL", TOKEN_EOL},
-    {"INDENT", TOKEN_INDENT},   {"DEDENT", TOKEN_DEDENT},
-    {"ERROR", TOKEN_ERROR},     {"@main", TOKEN_AT_MAIN},
-    {"def", TOKEN_KW_DEF},      {"val", TOKEN_KW_VAL},
-    {"var", TOKEN_KW_VAR},      {"if", TOKEN_KW_IF},
-    {"then", TOKEN_KW_THEN},    {"else", TOKEN_KW_ELSE},
-    {"while", TOKEN_KW_WHILE},  {"do", TOKEN_KW_DO},
-    {"return", TOKEN_KW_RETURN}, {"import", TOKEN_KW_IMPORT},
-    {"Int", TOKEN_KW_INT},      {"Double", TOKEN_KW_DOUBLE},
-    {"String", TOKEN_KW_STRING}, {"Unit", TOKEN_KW_UNIT},
-    {"Boolean", TOKEN_KW_BOOLEAN}, {"=", TOKEN_ASSIGN},
-    {"+", TOKEN_PLUS},          {"-", TOKEN_MINUS},
-    {"*", TOKEN_MULTIPLY},      {"/", TOKEN_DIVIDE},
-    {"==", TOKEN_EQ},           {"!=", TOKEN_NEQ},
-    {"<", TOKEN_LT},            {"<=", TOKEN_LTE},
-    {">", TOKEN_GT},            {">=", TOKEN_GTE},
-    {"(", TOKEN_LPAREN},        {")", TOKEN_RPAREN},
-    {":", TOKEN_COLON},         {",", TOKEN_COMMA},
-    {";", TOKEN_SEMICOLON},     {".", TOKEN_DOT},
+    {"EOF", TOKEN_EOF},
+    {"EOL", TOKEN_EOL},
+    {"INDENT", TOKEN_INDENT},
+    {"DEDENT", TOKEN_DEDENT},
+    {"ERROR", TOKEN_ERROR},
+    {"@main", TOKEN_AT_MAIN},
+    {"def", TOKEN_KW_DEF},
+    {"val", TOKEN_KW_VAL},
+    {"var", TOKEN_KW_VAR},
+    {"if", TOKEN_KW_IF},
+    {"then", TOKEN_KW_THEN},
+    {"else", TOKEN_KW_ELSE},
+    {"while", TOKEN_KW_WHILE},
+    {"do", TOKEN_KW_DO},
+    {"return", TOKEN_KW_RETURN},
+    {"import", TOKEN_KW_IMPORT},
+    {"Int", TOKEN_KW_INT},
+    {"Double", TOKEN_KW_DOUBLE},
+    {"String", TOKEN_KW_STRING},
+    {"Unit", TOKEN_KW_UNIT},
+    {"Boolean", TOKEN_KW_BOOLEAN},
+    {"=", TOKEN_ASSIGN},
+    {"true", TOKEN_KW_TRUE},
+    {"false", TOKEN_KW_FALSE},
+    {"+", TOKEN_PLUS},
+    {"-", TOKEN_MINUS},
+    {"*", TOKEN_MULTIPLY},
+    {"/", TOKEN_DIVIDE},
+    {"!", TOKEN_NOT},
+    {"&&", TOKEN_AND},
+    {"||", TOKEN_OR},
+    {"==", TOKEN_EQ},
+    {"!=", TOKEN_NEQ},
+    {"<", TOKEN_LT},
+    {"<=", TOKEN_LTE},
+    {">", TOKEN_GT},
+    {">=", TOKEN_GTE},
+    {"(", TOKEN_LPAREN},
+    {")", TOKEN_RPAREN},
+    {":", TOKEN_COLON},
+    {",", TOKEN_COMMA},
+    {";", TOKEN_SEMICOLON},
+    {".", TOKEN_DOT},
+    {"_", TOKEN_UNDERSCORE},
 };
 
 /** @brief Copies length characters of text into a new malloc'd string. */
@@ -122,8 +147,7 @@ size_t tokens_from_text(const char* text, Token* tokens, size_t capacity) {
         position++;
       }
       token = (Token){.type = TOKEN_LIT_STRING};
-      token.value.str_value =
-          copy_text(content, (size_t)(position - content));
+      token.value.str_value = copy_text(content, (size_t)(position - content));
       if (*position == '"') {
         position++;
       }
@@ -166,8 +190,8 @@ static void put(Writer* writer, const char* format, ...) {
   va_list arguments;
   va_start(arguments, format);
   size_t space = writer->size - writer->used;
-  int written = vsnprintf(writer->buffer + writer->used, space, format,
-                          arguments);
+  int written =
+      vsnprintf(writer->buffer + writer->used, space, format, arguments);
   va_end(arguments);
   if (written < 0 || (size_t)written >= space) {
     writer->used = writer->size - 1;
@@ -217,6 +241,12 @@ static const char* operator_text(TokenType type) {
       return ">";
     case TOKEN_GTE:
       return ">=";
+    case TOKEN_NOT:
+      return "!";
+    case TOKEN_AND:
+      return "&&";
+    case TOKEN_OR:
+      return "||";
     default:
       return "?op";
   }
@@ -228,8 +258,7 @@ static void write_node(Writer* writer, const AstNode* node);
  * before the first one) and checks the item count. */
 static void write_list(Writer* writer, const AstList* list, bool space_first) {
   size_t items = 0;
-  for (const AstListItem* item = list->first; item != NULL;
-       item = item->next) {
+  for (const AstListItem* item = list->first; item != NULL; item = item->next) {
     if (items > 0 || space_first) {
       put(writer, " ");
     }
@@ -260,6 +289,10 @@ static void write_node(Writer* writer, const AstNode* node) {
           break;
         case TYPE_UNIT:
           put(writer, "()");
+          break;
+        case TYPE_BOOL:
+          put(writer, "%s",
+              node->data.Literal.value.bool_value ? "true" : "false");
           break;
         default:
           put(writer, "<literal %d>", (int)node->data_type);

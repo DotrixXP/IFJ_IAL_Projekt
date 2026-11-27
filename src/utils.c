@@ -1,3 +1,9 @@
+// utils.c
+// IFJ_IAL_compiler, 18. 10. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Utility implementations for the IFJ26 compiler.
+
 #include "utils.h"
 
 #include <string.h>
@@ -19,6 +25,7 @@ TokenType keyword_token(const char* lexeme) {
       {"import", TOKEN_KW_IMPORT}, {"Int", TOKEN_KW_INT},
       {"Double", TOKEN_KW_DOUBLE}, {"String", TOKEN_KW_STRING},
       {"Unit", TOKEN_KW_UNIT},     {"Boolean", TOKEN_KW_BOOLEAN},
+      {"true", TOKEN_KW_TRUE},     {"false", TOKEN_KW_FALSE},
   };
 
   if (lexeme == NULL) {

@@ -118,8 +118,8 @@ static AstNode* var_decl(Builder* b, const char* name, size_t line,
 }
 
 /** @brief Assignment node, position is the position of the target name. */
-static AstNode* assign(Builder* b, const char* name, size_t line,
-                       size_t column, AstNode* value) {
+static AstNode* assign(Builder* b, const char* name, size_t line, size_t column,
+                       AstNode* value) {
   if (b->failed) return NULL;
   Token token = make_token(TOKEN_IDENTIFIER, name, line, column);
   return checked(b, ast_create_assignment(b->ast, &token, value));
@@ -182,7 +182,7 @@ static AstNode* block(Builder* b, AstNode* const items[], size_t count) {
 
 /* Block from a list of statements: BLOCK(b, stmt1, stmt2, ...). The second
  * compound literal is used only by sizeof, so the statements are built once. */
-#define BLOCK(b, ...)                          \
+#define BLOCK(b, ...)                         \
   block((b), (AstNode* const[]){__VA_ARGS__}, \
         sizeof((AstNode* const[]){__VA_ARGS__}) / sizeof(AstNode*))
 
@@ -223,7 +223,8 @@ static AstNode* build_factorial_iterative(Builder* b) {
       var_decl(b, "result", 5, 12, TYPE_UNKNOWN, true, int_lit(b, 1, 5, 16));
 
   // 6:   var i: Int = 2
-  AstNode* decl_i = var_decl(b, "i", 6, 7, TYPE_INT, true, int_lit(b, 2, 6, 16));
+  AstNode* decl_i =
+      var_decl(b, "i", 6, 7, TYPE_INT, true, int_lit(b, 2, 6, 16));
 
   // 7:   while i <= n do
   AstNode* condition =
@@ -236,10 +237,9 @@ static AstNode* build_factorial_iterative(Builder* b) {
                     ident(b, "i", 8, 23)));
 
   // 9:     i = i + 1
-  AstNode* update_i =
-      assign(b, "i", 9, 5,
-             binary(b, TOKEN_PLUS, 9, 11, ident(b, "i", 9, 9),
-                    int_lit(b, 1, 9, 13)));
+  AstNode* update_i = assign(
+      b, "i", 9, 5,
+      binary(b, TOKEN_PLUS, 9, 11, ident(b, "i", 9, 9), int_lit(b, 1, 9, 13)));
 
   AstNode* loop =
       while_stmt(b, 7, 7, condition, BLOCK(b, update_result, update_i));
@@ -270,16 +270,14 @@ static AstNode* build_factorial_recursive(Builder* b) {
                       int_lit(b, 1, 16, 24)));
 
   // 17:    val smaller = factorialRecursive(previous)
-  AstNode* decl_smaller =
-      var_decl(b, "smaller", 17, 15, TYPE_UNKNOWN, false,
-               call(b, "factorialRecursive", 17, 36,
-                    ident(b, "previous", 17, 45)));
+  AstNode* decl_smaller = var_decl(
+      b, "smaller", 17, 15, TYPE_UNKNOWN, false,
+      call(b, "factorialRecursive", 17, 36, ident(b, "previous", 17, 45)));
 
   // 18:    return n * smaller
-  AstNode* result =
-      ret(b, 18, 10,
-          binary(b, TOKEN_MULTIPLY, 18, 14, ident(b, "n", 18, 12),
-                 ident(b, "smaller", 18, 22)));
+  AstNode* result = ret(b, 18, 10,
+                        binary(b, TOKEN_MULTIPLY, 18, 14, ident(b, "n", 18, 12),
+                               ident(b, "smaller", 18, 22)));
 
   AstNode* else_branch = BLOCK(b, decl_previous, decl_smaller, result);
   AstNode* branch = if_stmt(b, 13, 4, condition, then_branch, else_branch);
@@ -300,9 +298,9 @@ static AstNode* build_factorial_example(Builder* b) {
       binary(b, TOKEN_LT, 25, 8, ident(b, "n", 25, 6), int_lit(b, 0, 25, 10));
 
   // 26:    print("Use an integer from 0 to 12.\n")
-  AstNode* outer_then = BLOCK(
-      b, call(b, "print", 26, 9,
-              str_lit(b, "Use an integer from 0 to 12.\n", 26, 42)));
+  AstNode* outer_then =
+      BLOCK(b, call(b, "print", 26, 9,
+                    str_lit(b, "Use an integer from 0 to 12.\n", 26, 42)));
 
   // 27:  else
   // 28:    if n > 12 then
@@ -310,9 +308,9 @@ static AstNode* build_factorial_example(Builder* b) {
       binary(b, TOKEN_GT, 28, 10, ident(b, "n", 28, 8), int_lit(b, 12, 28, 13));
 
   // 29:      print("Use an integer from 0 to 12.\n")
-  AstNode* inner_then = BLOCK(
-      b, call(b, "print", 29, 11,
-              str_lit(b, "Use an integer from 0 to 12.\n", 29, 44)));
+  AstNode* inner_then =
+      BLOCK(b, call(b, "print", 29, 11,
+                    str_lit(b, "Use an integer from 0 to 12.\n", 29, 44)));
 
   // 30:    else
   // 31:      val iterative = factorialIterative(n)
@@ -344,10 +342,9 @@ static AstNode* build_factorial_example(Builder* b) {
   // 37:      print("\n")
   AstNode* print_newline = call(b, "print", 37, 11, str_lit(b, "\n", 37, 16));
 
-  AstNode* inner_else =
-      BLOCK(b, decl_iterative, decl_recursive, print_label_iterative,
-            print_iterative, print_label_recursive, print_recursive,
-            print_newline);
+  AstNode* inner_else = BLOCK(
+      b, decl_iterative, decl_recursive, print_label_iterative, print_iterative,
+      print_label_recursive, print_recursive, print_newline);
   AstNode* inner_if =
       if_stmt(b, 28, 6, inner_condition, inner_then, inner_else);
   AstNode* outer_if =
@@ -383,4 +380,3 @@ Ast support_create_factorial_ast(void) {
   if (!support_build_factorial_ast(&ast)) ast_destroy(&ast);
   return ast;
 }
-

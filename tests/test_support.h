@@ -18,7 +18,8 @@
 void test_fail_malloc_after(size_t successful_calls);
 /* Fail the next malloc call that requests the given number of bytes. */
 void test_fail_malloc_of_size(size_t size);
-/* Fail arena_alloc itself, independently of its underlying chunk allocations. */
+/* Fail arena_alloc itself, independently of its underlying chunk allocations.
+ */
 void test_fail_arena_after(size_t successful_calls);
 void test_fail_realloc_after(size_t successful_calls);
 void test_fail_append_after(size_t successful_calls);

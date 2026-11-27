@@ -3,6 +3,7 @@
 // Authors: Dominik Pazdera (xpazded00)
 // Standard: C99
 // main file for IFJ_IAL_compiler
+
 #include <stdbool.h>
 
 #include "ast.h"
@@ -24,7 +25,6 @@
 int main(void) {
   Ast ast = {0};
   parse_program(&ast);
-  scanner_free_function_list();
   scanner_free_stack();
 
   SymTable* symbols = symtable_init();

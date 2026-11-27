@@ -53,8 +53,8 @@ static AstList list_of(Ast* ast, AstNode* const items[], size_t count) {
 
 /* NODES(a, b, c) expands to an array of nodes and its length. The second
  * compound literal is only used by sizeof, so the nodes are built once. */
-#define NODES(...)                     \
-  (AstNode* const[]){__VA_ARGS__},     \
+#define NODES(...)                 \
+  (AstNode* const[]){__VA_ARGS__}, \
       sizeof((AstNode* const[]){__VA_ARGS__}) / sizeof(AstNode*)
 #define NO_NODES NULL, 0
 
@@ -95,8 +95,8 @@ static AstNode* un(Ast* ast, TokenType op, AstNode* operand) {
   return checked(ast_create_unary_op(ast, &token, operand));
 }
 
-static AstNode* decl(Ast* ast, const char* name, DataType type,
-                     bool is_mutable, AstNode* value) {
+static AstNode* decl(Ast* ast, const char* name, DataType type, bool is_mutable,
+                     AstNode* value) {
   Token token = tok(TOKEN_IDENTIFIER, name);
   return checked(ast_create_var_decl(ast, &token, type, is_mutable, value));
 }
@@ -321,32 +321,32 @@ static const char* well_formed(const char* text) {
   } while (0)
 
 /* Expects needle (usually several consecutive lines) somewhere in output. */
-#define EXPECT_CODE(output, needle)                                  \
-  do {                                                               \
-    bool found_ = strstr((output), (needle)) != NULL;                \
-    if (!found_) printf("missing code:\n%s\n", (needle));            \
-    EXPECT_TRUE(found_);                                             \
+#define EXPECT_CODE(output, needle)                       \
+  do {                                                    \
+    bool found_ = strstr((output), (needle)) != NULL;     \
+    if (!found_) printf("missing code:\n%s\n", (needle)); \
+    EXPECT_TRUE(found_);                                  \
   } while (0)
 
-#define EXPECT_NO_CODE(output, needle)                     \
-  do {                                                     \
-    bool found_ = strstr((output), (needle)) != NULL;      \
+#define EXPECT_NO_CODE(output, needle)                      \
+  do {                                                      \
+    bool found_ = strstr((output), (needle)) != NULL;       \
     if (found_) printf("unexpected code:\n%s\n", (needle)); \
-    EXPECT_FALSE(found_);                                  \
+    EXPECT_FALSE(found_);                                   \
   } while (0)
 
 /* ------------------------------------------------------------------------ */
 /* Expected outputs                                                         */
 /* ------------------------------------------------------------------------ */
 
-#define PROLOGUE(name)  \
-  "# function " name    \
-  "\n"                  \
-  "LABEL func$" name    \
-  "\n"                  \
-  "PUSHFRAME\n"         \
-  "DEFVAR LF@$t1\n"     \
-  "DEFVAR LF@$t2\n"     \
+#define PROLOGUE(name) \
+  "# function " name   \
+  "\n"                 \
+  "LABEL func$" name   \
+  "\n"                 \
+  "PUSHFRAME\n"        \
+  "DEFVAR LF@$t1\n"    \
+  "DEFVAR LF@$t2\n"    \
   "DEFVAR LF@$t3\n"
 
 #define UNIT_EPILOGUE \
@@ -557,8 +557,8 @@ UTEST_F(codegen, root_that_is_not_a_program_is_rejected) {
 
 UTEST_F(codegen, program_without_main_is_rejected) {
   Ast* ast = &utest_fixture->ast;
-  program(ast, NODES(func(ast, "helper", TYPE_UNIT, false,
-                          block(ast, NO_NODES), NO_NODES)));
+  program(ast, NODES(func(ast, "helper", TYPE_UNIT, false, block(ast, NO_NODES),
+                          NO_NODES)));
   ASSERT_FALSE(build_failed);
   EXPECT_FALSE(generate(ast, output, sizeof(output)));
 }
@@ -574,14 +574,16 @@ UTEST_F(codegen, minimal_main_exact_output) {
 
 UTEST_F(codegen, main_is_called_even_when_not_first) {
   Ast* ast = &utest_fixture->ast;
-  program(ast, NODES(func(ast, "first", TYPE_UNIT, false, block(ast, NO_NODES),
-                          NO_NODES),
-                     func(ast, "entry", TYPE_UNIT, true, block(ast, NO_NODES),
-                          NO_NODES)));
+  program(
+      ast,
+      NODES(
+          func(ast, "first", TYPE_UNIT, false, block(ast, NO_NODES), NO_NODES),
+          func(ast, "entry", TYPE_UNIT, true, block(ast, NO_NODES), NO_NODES)));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, ".IFJcode26\nDEFVAR GF@$discard\nCREATEFRAME\n"
-                      "CALL func$entry\nEXIT int@0\n");
+  EXPECT_CODE(output,
+              ".IFJcode26\nDEFVAR GF@$discard\nCREATEFRAME\n"
+              "CALL func$entry\nEXIT int@0\n");
   /* Functions are emitted in source order after the entry code. */
   const char* first = strstr(output, "LABEL func$first\n");
   const char* entry = strstr(output, "LABEL func$entry\n");
@@ -628,9 +630,9 @@ UTEST(codegen_support, write_error_is_reported) {
 
 UTEST_F(codegen, int_double_and_unit_literals) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(lit_int(ast, -42), lit_double(ast, 1.5),
-                                     lit_typed(ast, TYPE_UNIT),
-                                     lit_int(ast, 0))));
+  main_program(ast,
+               block(ast, NODES(lit_int(ast, -42), lit_double(ast, 1.5),
+                                lit_typed(ast, TYPE_UNIT), lit_int(ast, 0))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   /* Expression statements are evaluated and discarded, the last one is the
@@ -646,8 +648,8 @@ UTEST_F(codegen, int_double_and_unit_literals) {
 
 UTEST_F(codegen, int64_extremes) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(lit_int(ast, INT64_MAX),
-                                     lit_int(ast, INT64_MIN))));
+  main_program(
+      ast, block(ast, NODES(lit_int(ast, INT64_MAX), lit_int(ast, INT64_MIN))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@9223372036854775807\n");
@@ -697,19 +699,20 @@ UTEST_F(codegen, relational_operators) {
     TokenType op;
     const char* code;
   } cases[] = {
-      {TOKEN_LT, "LTS\n"},          {TOKEN_GT, "GTS\n"},
-      {TOKEN_EQ, "EQS\n"},          {TOKEN_NEQ, "EQS\nNOTS\n"},
-      {TOKEN_LTE, "GTS\nNOTS\n"},   {TOKEN_GTE, "LTS\nNOTS\n"},
+      {TOKEN_LT, "LTS\n"},        {TOKEN_GT, "GTS\n"},
+      {TOKEN_EQ, "EQS\n"},        {TOKEN_NEQ, "EQS\nNOTS\n"},
+      {TOKEN_LTE, "GTS\nNOTS\n"}, {TOKEN_GTE, "LTS\nNOTS\n"},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     Ast ast = {NULL, NULL};
     ASSERT_TRUE(ast_init(&ast, 0));
     build_failed = false;
-    main_program(&ast, block(&ast, NODES(decl(&ast, "a", TYPE_UNKNOWN, false,
-                                              lit_int(&ast, 1)),
-                                         bin(&ast, cases[i].op, id(&ast, "a"),
-                                             lit_int(&ast, 2)),
-                                         lit_typed(&ast, TYPE_UNIT))));
+    main_program(
+        &ast,
+        block(&ast,
+              NODES(decl(&ast, "a", TYPE_UNKNOWN, false, lit_int(&ast, 1)),
+                    bin(&ast, cases[i].op, id(&ast, "a"), lit_int(&ast, 2)),
+                    lit_typed(&ast, TYPE_UNIT))));
     bool ok = !build_failed && generate(&ast, output, sizeof(output));
     ast_destroy(&ast);
     ASSERT_TRUE(ok);
@@ -729,7 +732,8 @@ UTEST_F(codegen, int_arithmetic) {
               bin(ast, TOKEN_PLUS, lit_int(ast, 1), lit_int(ast, 2)),
               lit_int(ast, 3)),
           bin(ast, TOKEN_DIVIDE, lit_int(ast, 8), lit_int(ast, 4)));
-  main_program(ast, block(ast, NODES(decl(ast, "x", TYPE_UNKNOWN, false, expr))));
+  main_program(ast,
+               block(ast, NODES(decl(ast, "x", TYPE_UNKNOWN, false, expr))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output,
@@ -740,9 +744,9 @@ UTEST_F(codegen, int_arithmetic) {
 
 UTEST_F(codegen, double_division_uses_divs) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(bin(ast, TOKEN_DIVIDE,
-                                         lit_double(ast, 1.5),
-                                         lit_double(ast, 0.5)))));
+  main_program(ast,
+               block(ast, NODES(bin(ast, TOKEN_DIVIDE, lit_double(ast, 1.5),
+                                    lit_double(ast, 0.5)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS float@0x1.8p+0\nPUSHS float@0x1p-1\nDIVS\n");
@@ -751,13 +755,13 @@ UTEST_F(codegen, double_division_uses_divs) {
 
 UTEST_F(codegen, mixed_int_and_double_converts_int_operand) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast,
-               block(ast, NODES(bin(ast, TOKEN_PLUS, lit_int(ast, 1),
-                                    lit_double(ast, 2.5)),
-                                bin(ast, TOKEN_LT, lit_double(ast, 2.5),
-                                    lit_int(ast, 3)),
-                                bin(ast, TOKEN_DIVIDE, lit_int(ast, 1),
-                                    lit_double(ast, 2.5)))));
+  main_program(
+      ast,
+      block(ast,
+            NODES(bin(ast, TOKEN_PLUS, lit_int(ast, 1), lit_double(ast, 2.5)),
+                  bin(ast, TOKEN_LT, lit_double(ast, 2.5), lit_int(ast, 3)),
+                  bin(ast, TOKEN_DIVIDE, lit_int(ast, 1),
+                      lit_double(ast, 2.5)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@1\nINT2FLOATS\nPUSHS float@0x1.4p+1\nADDS\n");
@@ -767,10 +771,10 @@ UTEST_F(codegen, mixed_int_and_double_converts_int_operand) {
 
 UTEST_F(codegen, string_concatenation) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(decl(ast, "s", TYPE_UNKNOWN, false,
-                                          bin(ast, TOKEN_PLUS,
-                                              lit_str(ast, "ab"),
-                                              lit_str(ast, "cd"))))));
+  main_program(ast,
+               block(ast, NODES(decl(ast, "s", TYPE_UNKNOWN, false,
+                                     bin(ast, TOKEN_PLUS, lit_str(ast, "ab"),
+                                         lit_str(ast, "cd"))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output,
@@ -781,10 +785,9 @@ UTEST_F(codegen, string_concatenation) {
 
 UTEST_F(codegen, unary_operators) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast,
-               block(ast, NODES(un(ast, TOKEN_MINUS, lit_int(ast, 5)),
-                                un(ast, TOKEN_MINUS, lit_double(ast, 1.5)),
-                                un(ast, TOKEN_PLUS, lit_int(ast, 7)))));
+  main_program(ast, block(ast, NODES(un(ast, TOKEN_MINUS, lit_int(ast, 5)),
+                                     un(ast, TOKEN_MINUS, lit_double(ast, 1.5)),
+                                     un(ast, TOKEN_PLUS, lit_int(ast, 7)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@5\nPUSHS int@-1\nMULS\nPOPS GF@$discard\n");
@@ -796,7 +799,8 @@ UTEST_F(codegen, unary_operators) {
 
 UTEST_F(codegen, unsupported_unary_operator_fails) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(un(ast, TOKEN_MULTIPLY, lit_int(ast, 5)))));
+  main_program(ast,
+               block(ast, NODES(un(ast, TOKEN_MULTIPLY, lit_int(ast, 5)))));
   ASSERT_FALSE(build_failed);
   EXPECT_FALSE(generate(ast, output, sizeof(output)));
 }
@@ -843,22 +847,25 @@ UTEST_F(codegen, shadowed_variable_gets_new_slot_and_sees_outer_value) {
       ast, NODES(decl(ast, "x", TYPE_UNKNOWN, false,
                       bin(ast, TOKEN_PLUS, id(ast, "x"), lit_int(ast, 1))),
                  id(ast, "x")));
-  main_program(ast, block(ast, NODES(decl(ast, "x", TYPE_UNKNOWN, false,
-                                          lit_int(ast, 1)),
-                                     if_stmt(ast,
-                                             bin(ast, TOKEN_EQ, id(ast, "x"),
-                                                 lit_int(ast, 1)),
-                                             inner, NULL),
-                                     id(ast, "x"))));
+  main_program(
+      ast,
+      block(
+          ast,
+          NODES(decl(ast, "x", TYPE_UNKNOWN, false, lit_int(ast, 1)),
+                if_stmt(ast, bin(ast, TOKEN_EQ, id(ast, "x"), lit_int(ast, 1)),
+                        inner, NULL),
+                id(ast, "x"))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "DEFVAR LF@x$0\nDEFVAR LF@x$1\n");
   /* Right side of the inner declaration still reads the outer x. */
-  EXPECT_CODE(output, "PUSHS LF@x$0\nPUSHS int@1\nADDS\nPOPS LF@x$1\n"
-                      "PUSHS LF@x$1\nPOPS GF@$discard\n");
+  EXPECT_CODE(output,
+              "PUSHS LF@x$0\nPUSHS int@1\nADDS\nPOPS LF@x$1\n"
+              "PUSHS LF@x$1\nPOPS GF@$discard\n");
   /* After the block the outer x is visible again. */
-  EXPECT_CODE(output, "PUSHS LF@x$0\nPOPS GF@$discard\nPUSHS nil@nil\n"
-                      "POPFRAME\nRETURN\n");
+  EXPECT_CODE(output,
+              "PUSHS LF@x$0\nPOPS GF@$discard\nPUSHS nil@nil\n"
+              "POPFRAME\nRETURN\n");
   EXPECT_WELL_FORMED(output);
 }
 
@@ -877,19 +884,21 @@ UTEST_F(codegen, locals_in_loop_are_declared_before_the_loop) {
                  branch,
                  assign(ast, "i",
                         bin(ast, TOKEN_PLUS, id(ast, "i"), lit_int(ast, 1)))));
-  main_program(ast,
-               block(ast, NODES(decl(ast, "i", TYPE_UNKNOWN, true,
-                                     lit_int(ast, 0)),
-                                while_stmt(ast,
-                                           bin(ast, TOKEN_LT, id(ast, "i"),
-                                               lit_int(ast, 3)),
-                                           body))));
+  main_program(
+      ast,
+      block(ast,
+            NODES(decl(ast, "i", TYPE_UNKNOWN, true, lit_int(ast, 0)),
+                  while_stmt(ast,
+                             bin(ast, TOKEN_LT, id(ast, "i"), lit_int(ast, 3)),
+                             body))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, "DEFVAR LF@$t3\nDEFVAR LF@i$0\nDEFVAR LF@j$1\n"
-                      "DEFVAR LF@k$2\nDEFVAR LF@k$3\nPUSHS int@0\n");
-  EXPECT_CODE(output, "LABEL $while0\nPUSHS LF@i$0\nPUSHS int@3\nLTS\n"
-                      "PUSHS bool@false\nJUMPIFEQS $endwhile1\n");
+  EXPECT_CODE(output,
+              "DEFVAR LF@$t3\nDEFVAR LF@i$0\nDEFVAR LF@j$1\n"
+              "DEFVAR LF@k$2\nDEFVAR LF@k$3\nPUSHS int@0\n");
+  EXPECT_CODE(output,
+              "LABEL $while0\nPUSHS LF@i$0\nPUSHS int@3\nLTS\n"
+              "PUSHS bool@false\nJUMPIFEQS $endwhile1\n");
   EXPECT_CODE(output, "PUSHS LF@j$1\nPOPS LF@k$2\n");
   EXPECT_CODE(output, "PUSHS LF@i$0\nPOPS LF@k$3\n");
   EXPECT_CODE(output, "ADDS\nPOPS LF@i$0\nJUMP $while0\nLABEL $endwhile1\n");
@@ -899,9 +908,9 @@ UTEST_F(codegen, locals_in_loop_are_declared_before_the_loop) {
 UTEST_F(codegen, typed_double_declaration_and_assignment_convert_int) {
   Ast* ast = &utest_fixture->ast;
   /* var d: Double = 1; d = 2 */
-  main_program(ast, block(ast, NODES(decl(ast, "d", TYPE_DOUBLE, true,
-                                          lit_int(ast, 1)),
-                                     assign(ast, "d", lit_int(ast, 2)))));
+  main_program(
+      ast, block(ast, NODES(decl(ast, "d", TYPE_DOUBLE, true, lit_int(ast, 1)),
+                            assign(ast, "d", lit_int(ast, 2)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@1\nINT2FLOATS\nPOPS LF@d$0\n");
@@ -911,10 +920,11 @@ UTEST_F(codegen, typed_double_declaration_and_assignment_convert_int) {
 UTEST_F(codegen, variable_type_is_inferred_from_value) {
   Ast* ast = &utest_fixture->ast;
   /* val d = 1.5; d + 1  -> the Int operand is converted, d is not */
-  main_program(ast, block(ast, NODES(decl(ast, "d", TYPE_UNKNOWN, false,
-                                          lit_double(ast, 1.5)),
-                                     bin(ast, TOKEN_PLUS, id(ast, "d"),
-                                         lit_int(ast, 1)))));
+  main_program(
+      ast,
+      block(ast,
+            NODES(decl(ast, "d", TYPE_UNKNOWN, false, lit_double(ast, 1.5)),
+                  bin(ast, TOKEN_PLUS, id(ast, "d"), lit_int(ast, 1)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS LF@d$0\nPUSHS int@1\nINT2FLOATS\nADDS\n");
@@ -927,9 +937,9 @@ UTEST_F(codegen, many_locals_grow_the_scope_stack) {
   AstList statements = {0};
   for (size_t i = 0; i < LOCALS; i++) {
     snprintf(names[i], sizeof(names[i]), "v%zu", i);
-    AstNode* value = i == 0 ? lit_int(ast, 0)
-                            : bin(ast, TOKEN_PLUS, id(ast, names[i - 1]),
-                                  lit_int(ast, 1));
+    AstNode* value =
+        i == 0 ? lit_int(ast, 0)
+               : bin(ast, TOKEN_PLUS, id(ast, names[i - 1]), lit_int(ast, 1));
     if (!ast_list_append(ast, &statements,
                          decl(ast, names[i], TYPE_UNKNOWN, false, value))) {
       build_failed = true;
@@ -953,12 +963,11 @@ UTEST_F(codegen, many_locals_grow_the_scope_stack) {
 
 UTEST_F(codegen, if_without_else) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast,
-               block(ast, NODES(if_stmt(ast,
-                                        bin(ast, TOKEN_LT, lit_int(ast, 1),
-                                            lit_int(ast, 2)),
-                                        block(ast, NODES(lit_int(ast, 7))),
-                                        NULL))));
+  main_program(
+      ast,
+      block(ast, NODES(if_stmt(
+                     ast, bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 2)),
+                     block(ast, NODES(lit_int(ast, 7))), NULL))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output,
@@ -971,35 +980,37 @@ UTEST_F(codegen, if_without_else) {
 UTEST_F(codegen, branches_without_block_node) {
   Ast* ast = &utest_fixture->ast;
   /* if (1 < 2) 3 else 4; while (1 > 2) 5 */
-  main_program(ast,
-               block(ast, NODES(if_stmt(ast,
-                                        bin(ast, TOKEN_LT, lit_int(ast, 1),
-                                            lit_int(ast, 2)),
-                                        lit_int(ast, 3), lit_int(ast, 4)),
-                                while_stmt(ast,
-                                           bin(ast, TOKEN_GT, lit_int(ast, 1),
-                                               lit_int(ast, 2)),
-                                           lit_int(ast, 5)))));
+  main_program(
+      ast,
+      block(ast,
+            NODES(if_stmt(ast,
+                          bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 2)),
+                          lit_int(ast, 3), lit_int(ast, 4)),
+                  while_stmt(
+                      ast, bin(ast, TOKEN_GT, lit_int(ast, 1), lit_int(ast, 2)),
+                      lit_int(ast, 5)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, "PUSHS int@3\nPOPS GF@$discard\nJUMP $endif1\n"
-                      "LABEL $else0\nPUSHS int@4\nPOPS GF@$discard\n"
-                      "LABEL $endif1\n");
-  EXPECT_CODE(output, "JUMPIFEQS $endwhile3\nPUSHS int@5\nPOPS GF@$discard\n"
-                      "JUMP $while2\nLABEL $endwhile3\n");
+  EXPECT_CODE(output,
+              "PUSHS int@3\nPOPS GF@$discard\nJUMP $endif1\n"
+              "LABEL $else0\nPUSHS int@4\nPOPS GF@$discard\n"
+              "LABEL $endif1\n");
+  EXPECT_CODE(output,
+              "JUMPIFEQS $endwhile3\nPUSHS int@5\nPOPS GF@$discard\n"
+              "JUMP $while2\nLABEL $endwhile3\n");
   EXPECT_WELL_FORMED(output);
 }
 
 UTEST_F(codegen, labels_are_unique_across_functions) {
   Ast* ast = &utest_fixture->ast;
-  AstNode* loop_a = while_stmt(
-      ast, bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 0)),
-      block(ast, NO_NODES));
-  AstNode* loop_b = while_stmt(
-      ast, bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 0)),
-      block(ast, NO_NODES));
-  program(ast, NODES(func(ast, "a", TYPE_UNIT, false,
-                          block(ast, NODES(loop_a)), NO_NODES),
+  AstNode* loop_a =
+      while_stmt(ast, bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 0)),
+                 block(ast, NO_NODES));
+  AstNode* loop_b =
+      while_stmt(ast, bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 0)),
+                 block(ast, NO_NODES));
+  program(ast, NODES(func(ast, "a", TYPE_UNIT, false, block(ast, NODES(loop_a)),
+                          NO_NODES),
                      func(ast, "main", TYPE_UNIT, true,
                           block(ast, NODES(loop_b)), NO_NODES)));
   ASSERT_FALSE(build_failed);
@@ -1012,12 +1023,11 @@ UTEST_F(codegen, labels_are_unique_across_functions) {
 UTEST_F(codegen, nested_blocks_open_scopes) {
   Ast* ast = &utest_fixture->ast;
   /* { val a = 1 } { val a = 2 } */
-  main_program(ast, block(ast, NODES(block(ast, NODES(decl(ast, "a",
-                                                           TYPE_UNKNOWN, false,
-                                                           lit_int(ast, 1)))),
-                                     block(ast, NODES(decl(ast, "a",
-                                                           TYPE_UNKNOWN, false,
-                                                           lit_int(ast, 2)))))));
+  main_program(
+      ast, block(ast, NODES(block(ast, NODES(decl(ast, "a", TYPE_UNKNOWN, false,
+                                                  lit_int(ast, 1)))),
+                            block(ast, NODES(decl(ast, "a", TYPE_UNKNOWN, false,
+                                                  lit_int(ast, 2)))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@1\nPOPS LF@a$0\nPUSHS int@2\nPOPS LF@a$1\n");
@@ -1032,15 +1042,15 @@ UTEST_F(codegen, call_with_two_arguments) {
   Ast* ast = &utest_fixture->ast;
   /* def add(a: Int, b: Double): Double = a + b
    * @main def main(): Unit = { add(1, 2) } */
-  AstNode* add = func(ast, "add", TYPE_DOUBLE, false,
-                      bin(ast, TOKEN_PLUS, id(ast, "a"), id(ast, "b")),
-                      NODES(param(ast, "a", TYPE_INT),
-                            param(ast, "b", TYPE_DOUBLE)));
-  AstNode* entry =
-      func(ast, "main", TYPE_UNIT, true,
-           block(ast, NODES(call(ast, "add",
-                                 NODES(lit_int(ast, 1), lit_int(ast, 2))))),
-           NO_NODES);
+  AstNode* add =
+      func(ast, "add", TYPE_DOUBLE, false,
+           bin(ast, TOKEN_PLUS, id(ast, "a"), id(ast, "b")),
+           NODES(param(ast, "a", TYPE_INT), param(ast, "b", TYPE_DOUBLE)));
+  AstNode* entry = func(
+      ast, "main", TYPE_UNIT, true,
+      block(ast,
+            NODES(call(ast, "add", NODES(lit_int(ast, 1), lit_int(ast, 2))))),
+      NO_NODES);
   program(ast, NODES(add, entry));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
@@ -1059,11 +1069,11 @@ UTEST_F(codegen, call_with_two_arguments) {
 
 UTEST_F(codegen, nested_call_runs_before_outer_frame_is_created) {
   Ast* ast = &utest_fixture->ast;
-  AstNode* inc = func(ast, "inc", TYPE_INT, false,
-                      block(ast, NODES(ret(ast, bin(ast, TOKEN_PLUS,
-                                                    id(ast, "x"),
-                                                    lit_int(ast, 1))))),
-                      NODES(param(ast, "x", TYPE_INT)));
+  AstNode* inc =
+      func(ast, "inc", TYPE_INT, false,
+           block(ast, NODES(ret(ast, bin(ast, TOKEN_PLUS, id(ast, "x"),
+                                         lit_int(ast, 1))))),
+           NODES(param(ast, "x", TYPE_INT)));
   AstNode* entry = func(
       ast, "main", TYPE_UNIT, true,
       block(ast, NODES(call(ast, "inc",
@@ -1084,16 +1094,17 @@ UTEST_F(codegen, call_result_type_comes_from_signature) {
   /* def half(): Double = 0.5;  main: half() + 1 converts only the 1 */
   AstNode* half = func(ast, "half", TYPE_DOUBLE, false,
                        block(ast, NODES(lit_double(ast, 0.5))), NO_NODES);
-  AstNode* entry = func(
-      ast, "main", TYPE_UNIT, true,
-      block(ast, NODES(bin(ast, TOKEN_PLUS, call(ast, "half", NO_NODES),
-                           lit_int(ast, 1)))),
-      NO_NODES);
+  AstNode* entry =
+      func(ast, "main", TYPE_UNIT, true,
+           block(ast, NODES(bin(ast, TOKEN_PLUS, call(ast, "half", NO_NODES),
+                                lit_int(ast, 1)))),
+           NO_NODES);
   program(ast, NODES(half, entry));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, "CREATEFRAME\nCALL func$half\nPUSHS int@1\nINT2FLOATS\n"
-                      "ADDS\n");
+  EXPECT_CODE(output,
+              "CREATEFRAME\nCALL func$half\nPUSHS int@1\nINT2FLOATS\n"
+              "ADDS\n");
 }
 
 UTEST_F(codegen, return_statements) {
@@ -1111,14 +1122,15 @@ UTEST_F(codegen, return_statements) {
   program(ast, NODES(to_d, nothing, entry));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, PROLOGUE("toD")
-              "PUSHS int@3\nINT2FLOATS\nPOPFRAME\nRETURN\n");
+  EXPECT_CODE(output,
+              PROLOGUE("toD") "PUSHS int@3\nINT2FLOATS\nPOPFRAME\nRETURN\n");
   /* A Unit function evaluates the value but returns (). */
   EXPECT_CODE(output, PROLOGUE("nothing")
               "PUSHS int@5\nPOPS GF@$discard\nPUSHS nil@nil\nPOPFRAME\n"
               "RETURN\n");
-  EXPECT_CODE(output, PROLOGUE("main") "PUSHS nil@nil\nPOPFRAME\nRETURN\n"
-              UNIT_EPILOGUE);
+  EXPECT_CODE(
+      output,
+      PROLOGUE("main") "PUSHS nil@nil\nPOPFRAME\nRETURN\n" UNIT_EPILOGUE);
   EXPECT_WELL_FORMED(output);
 }
 
@@ -1128,8 +1140,10 @@ UTEST_F(codegen, statement_body_without_block) {
   main_program(ast, decl(ast, "x", TYPE_UNKNOWN, false, lit_int(ast, 1)));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, PROLOGUE("main")
-              "DEFVAR LF@x$0\nPUSHS int@1\nPOPS LF@x$0\n" UNIT_EPILOGUE);
+  EXPECT_CODE(
+      output,
+      PROLOGUE(
+          "main") "DEFVAR LF@x$0\nPUSHS int@1\nPOPS LF@x$0\n" UNIT_EPILOGUE);
   EXPECT_WELL_FORMED(output);
 }
 
@@ -1151,9 +1165,9 @@ UTEST_F(codegen, call_with_wrong_argument_count_fails) {
   Ast* ast = &utest_fixture->ast;
   AstNode* one = func(ast, "one", TYPE_UNIT, false, block(ast, NO_NODES),
                       NODES(param(ast, "x", TYPE_INT)));
-  AstNode* entry = func(ast, "main", TYPE_UNIT, true,
-                        block(ast, NODES(call(ast, "one", NO_NODES))),
-                        NO_NODES);
+  AstNode* entry =
+      func(ast, "main", TYPE_UNIT, true,
+           block(ast, NODES(call(ast, "one", NO_NODES))), NO_NODES);
   program(ast, NODES(one, entry));
   ASSERT_FALSE(build_failed);
   EXPECT_FALSE(generate(ast, output, sizeof(output)));
@@ -1165,15 +1179,18 @@ UTEST_F(codegen, call_with_wrong_argument_count_fails) {
 
 UTEST_F(codegen, print_of_value_and_of_unit) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(call(ast, "print", NODES(lit_int(ast, 4))),
-                                     call(ast, "print",
-                                          NODES(lit_typed(ast, TYPE_UNIT))))));
+  main_program(
+      ast,
+      block(ast, NODES(call(ast, "print", NODES(lit_int(ast, 4))),
+                       call(ast, "print", NODES(lit_typed(ast, TYPE_UNIT))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, "PUSHS int@4\nPOPS LF@$t1\nWRITE LF@$t1\n"
-                      "PUSHS nil@nil\nPOPS GF@$discard\n");
-  EXPECT_CODE(output, "PUSHS nil@nil\nPOPS GF@$discard\nWRITE string@()\n"
-                      "PUSHS nil@nil\nPOPS GF@$discard\n");
+  EXPECT_CODE(output,
+              "PUSHS int@4\nPOPS LF@$t1\nWRITE LF@$t1\n"
+              "PUSHS nil@nil\nPOPS GF@$discard\n");
+  EXPECT_CODE(output,
+              "PUSHS nil@nil\nPOPS GF@$discard\nWRITE string@()\n"
+              "PUSHS nil@nil\nPOPS GF@$discard\n");
 }
 
 UTEST_F(codegen, read_line_returns_empty_string_at_eof) {
@@ -1196,8 +1213,9 @@ UTEST_F(codegen, builtin_routines_are_emitted_once_and_only_when_used) {
                                      call(ast, "readDouble", NO_NODES))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_EQ((size_t)2, count_occurrences(output, "CALL readInt\nPOPS LF@$t1\n"
-                                                 "PUSHS LF@$t1\n"));
+  EXPECT_EQ((size_t)2, count_occurrences(output,
+                                         "CALL readInt\nPOPS LF@$t1\n"
+                                         "PUSHS LF@$t1\n"));
   EXPECT_CODE(output, "CALL readDouble\nPOPS LF@$t1\nPUSHS LF@$t1\n");
   EXPECT_EQ((size_t)1, count_occurrences(output, "LABEL readInt\n"));
   EXPECT_EQ((size_t)1, count_occurrences(output, "LABEL readDouble\n"));
@@ -1208,8 +1226,8 @@ UTEST_F(codegen, builtin_routines_are_emitted_once_and_only_when_used) {
 
 UTEST_F(codegen, no_builtin_routines_without_calls) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(call(ast, "print",
-                                          NODES(lit_str(ast, "hi"))))));
+  main_program(
+      ast, block(ast, NODES(call(ast, "print", NODES(lit_str(ast, "hi"))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_NO_CODE(output, "LABEL readInt\n");
@@ -1220,12 +1238,12 @@ UTEST_F(codegen, no_builtin_routines_without_calls) {
 
 UTEST_F(codegen, to_str_depends_on_argument_type) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast,
-               block(ast, NODES(call(ast, "toStr", NODES(lit_int(ast, 1))),
-                                call(ast, "toStr", NODES(lit_double(ast, 1.5))),
-                                call(ast, "toStr",
-                                     NODES(lit_typed(ast, TYPE_UNIT))),
-                                call(ast, "toStr", NODES(lit_str(ast, "s"))))));
+  main_program(
+      ast,
+      block(ast, NODES(call(ast, "toStr", NODES(lit_int(ast, 1))),
+                       call(ast, "toStr", NODES(lit_double(ast, 1.5))),
+                       call(ast, "toStr", NODES(lit_typed(ast, TYPE_UNIT))),
+                       call(ast, "toStr", NODES(lit_str(ast, "s"))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@1\nINT2STRS\nPOPS GF@$discard\n");
@@ -1236,8 +1254,8 @@ UTEST_F(codegen, to_str_depends_on_argument_type) {
 
 UTEST_F(codegen, to_int_widens_int_argument) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(call(ast, "toInt",
-                                          NODES(lit_int(ast, 42))))));
+  main_program(ast,
+               block(ast, NODES(call(ast, "toInt", NODES(lit_int(ast, 42))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS int@42\nINT2FLOATS\nFLOAT2INTS\n");
@@ -1246,15 +1264,17 @@ UTEST_F(codegen, to_int_widens_int_argument) {
 UTEST_F(codegen, conversion_and_string_builtins) {
   Ast* ast = &utest_fixture->ast;
   main_program(
-      ast, block(ast, NODES(call(ast, "toInt", NODES(lit_double(ast, 1.5))),
-                            call(ast, "chr", NODES(lit_int(ast, 65))),
-                            call(ast, "strLength", NODES(lit_str(ast, "abc"))))));
+      ast,
+      block(ast, NODES(call(ast, "toInt", NODES(lit_double(ast, 1.5))),
+                       call(ast, "chr", NODES(lit_int(ast, 65))),
+                       call(ast, "strLength", NODES(lit_str(ast, "abc"))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS float@0x1.8p+0\nFLOAT2INTS\nPOPS GF@$discard\n");
   EXPECT_CODE(output, "PUSHS int@65\nINT2CHARS\nPOPS GF@$discard\n");
-  EXPECT_CODE(output, "PUSHS string@abc\nPOPS LF@$t1\nSTRLEN LF@$t1 LF@$t1\n"
-                      "PUSHS LF@$t1\nPOPS GF@$discard\n");
+  EXPECT_CODE(output,
+              "PUSHS string@abc\nPOPS LF@$t1\nSTRLEN LF@$t1 LF@$t1\n"
+              "PUSHS LF@$t1\nPOPS GF@$discard\n");
 }
 
 UTEST_F(codegen, builtin_result_types_drive_conversions) {
@@ -1271,19 +1291,19 @@ UTEST_F(codegen, builtin_result_types_drive_conversions) {
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS LF@$t1\nINT2FLOATS\nPUSHS float@0x1p-1\nADDS\n");
-  EXPECT_CODE(output, "CALL readDouble\nPOPS LF@$t1\nPUSHS LF@$t1\n"
-                      "PUSHS int@1\nINT2FLOATS\nADDS\n");
+  EXPECT_CODE(output,
+              "CALL readDouble\nPOPS LF@$t1\nPUSHS LF@$t1\n"
+              "PUSHS int@1\nINT2FLOATS\nADDS\n");
 }
 
 UTEST_F(codegen, sub_str_and_ord_pass_arguments_in_order) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast,
-               block(ast, NODES(call(ast, "subStr",
-                                     NODES(lit_str(ast, "hello"),
-                                           lit_int(ast, 1), lit_int(ast, 3))),
-                                call(ast, "ord",
-                                     NODES(lit_str(ast, "hi"),
-                                           lit_int(ast, 0))))));
+  main_program(
+      ast, block(ast, NODES(call(ast, "subStr",
+                                 NODES(lit_str(ast, "hello"), lit_int(ast, 1),
+                                       lit_int(ast, 3))),
+                            call(ast, "ord",
+                                 NODES(lit_str(ast, "hi"), lit_int(ast, 0))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   /* The routines pop value first, so the caller pushes it last. */
@@ -1309,9 +1329,9 @@ UTEST_F(codegen, nested_builtins_keep_values_on_stack) {
           call(ast, "ord", NODES(lit_str(ast, "abc"), lit_int(ast, 0))),
           lit_int(ast, 97));
   AstNode* end = call(ast, "strLength", NODES(lit_str(ast, "abc")));
-  main_program(ast, block(ast, NODES(call(ast, "subStr",
-                                          NODES(lit_str(ast, "abc"), start,
-                                                end)))));
+  main_program(ast,
+               block(ast, NODES(call(ast, "subStr",
+                                     NODES(lit_str(ast, "abc"), start, end)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   /* Every nested call leaves its result on the stack before the outer call
@@ -1389,8 +1409,8 @@ static void build_builtin_heavy_program(Ast* ast) {
       call(ast, "toStr", NODES(lit_double(ast, 2.5))),
       call(ast, "toInt", NODES(lit_double(ast, 2.5))),
       call(ast, "strLength", NODES(lit_str(ast, "abc"))),
-      call(ast, "subStr", NODES(lit_str(ast, "abc"), lit_int(ast, 0),
-                                lit_int(ast, 1))),
+      call(ast, "subStr",
+           NODES(lit_str(ast, "abc"), lit_int(ast, 0), lit_int(ast, 1))),
       call(ast, "ord", NODES(lit_str(ast, "abc"), lit_int(ast, 1))),
       call(ast, "chr", NODES(lit_int(ast, 66))),
       while_stmt(ast, bin(ast, TOKEN_LT, id(ast, "v0"), lit_int(ast, 0)),
@@ -1433,9 +1453,9 @@ static void build_kitchen_sink_program(Ast* ast) {
                         bin(ast, TOKEN_MULTIPLY, id(ast, "x"), lit_int(ast, 2)),
                         NODES(param(ast, "x", TYPE_INT)));
   /* def unitRet(): Unit = { return 5 } */
-  AstNode* unit_ret = func(ast, "unitRet", TYPE_UNIT, false,
-                           block(ast, NODES(ret(ast, lit_int(ast, 5)))),
-                           NO_NODES);
+  AstNode* unit_ret =
+      func(ast, "unitRet", TYPE_UNIT, false,
+           block(ast, NODES(ret(ast, lit_int(ast, 5)))), NO_NODES);
   /* def stmtBody(): Unit = val a = 1 */
   AstNode* stmt_body =
       func(ast, "stmtBody", TYPE_UNIT, false,
@@ -1444,33 +1464,31 @@ static void build_kitchen_sink_program(Ast* ast) {
    *   { if (n > 0) { val k = -n; return k } else { return 0 } } */
   AstNode* neg = func(
       ast, "neg", TYPE_INT, false,
-      block(ast,
-            NODES(if_stmt(
-                ast, bin(ast, TOKEN_GT, id(ast, "n"), lit_int(ast, 0)),
-                block(ast, NODES(decl(ast, "k", TYPE_UNKNOWN, false,
-                                      un(ast, TOKEN_MINUS, id(ast, "n"))),
-                                 ret(ast, id(ast, "k")))),
-                block(ast, NODES(ret(ast, lit_int(ast, 0))))))),
+      block(ast, NODES(if_stmt(
+                     ast, bin(ast, TOKEN_GT, id(ast, "n"), lit_int(ast, 0)),
+                     block(ast, NODES(decl(ast, "k", TYPE_UNKNOWN, false,
+                                           un(ast, TOKEN_MINUS, id(ast, "n"))),
+                                      ret(ast, id(ast, "k")))),
+                     block(ast, NODES(ret(ast, lit_int(ast, 0))))))),
       NODES(param(ast, "n", TYPE_INT)));
   AstNode* entry = func(
       ast, "main", TYPE_UNIT, true,
-      block(ast,
-            NODES(decl(ast, "s", TYPE_UNKNOWN, false, lit_str(ast, "a b")),
-                  call(ast, "print", NODES(lit_typed(ast, TYPE_UNIT))),
-                  call(ast, "print", NODES(id(ast, "s"))),
-                  call(ast, "twice", NODES(lit_int(ast, 3))),
-                  call(ast, "unitRet", NO_NODES),
-                  call(ast, "stmtBody", NO_NODES),
-                  call(ast, "neg", NODES(lit_int(ast, 2))),
-                  call(ast, "toInt", NODES(lit_int(ast, 7))),
-                  call(ast, "readInt", NO_NODES),
-                  call(ast, "subStr", NODES(id(ast, "s"), lit_int(ast, 0),
-                                            lit_int(ast, 1))),
-                  while_stmt(ast,
-                             bin(ast, TOKEN_LT, lit_int(ast, 1),
-                                 lit_int(ast, 0)),
-                             block(ast, NO_NODES)),
-                  ret(ast, NULL))),
+      block(
+          ast,
+          NODES(decl(ast, "s", TYPE_UNKNOWN, false, lit_str(ast, "a b")),
+                call(ast, "print", NODES(lit_typed(ast, TYPE_UNIT))),
+                call(ast, "print", NODES(id(ast, "s"))),
+                call(ast, "twice", NODES(lit_int(ast, 3))),
+                call(ast, "unitRet", NO_NODES), call(ast, "stmtBody", NO_NODES),
+                call(ast, "neg", NODES(lit_int(ast, 2))),
+                call(ast, "toInt", NODES(lit_int(ast, 7))),
+                call(ast, "readInt", NO_NODES),
+                call(ast, "subStr",
+                     NODES(id(ast, "s"), lit_int(ast, 0), lit_int(ast, 1))),
+                while_stmt(ast,
+                           bin(ast, TOKEN_LT, lit_int(ast, 1), lit_int(ast, 0)),
+                           block(ast, NO_NODES)),
+                ret(ast, NULL))),
       NO_NODES);
   program(ast, NODES(twice, unit_ret, stmt_body, neg, entry));
 }
@@ -1496,8 +1514,7 @@ UTEST_F(codegen, write_failures_are_reported) {
   for (size_t budget = 0; budget <= length; budget++) {
     /* On close glibc stores a terminating NUL in the last byte, so the
      * complete run gets one extra byte for it. */
-    FILE* file =
-        fmemopen(output, budget < length ? budget : length + 1, "w");
+    FILE* file = fmemopen(output, budget < length ? budget : length + 1, "w");
     if (!file && budget == 0) continue; /* glibc < 2.22 rejects size 0 */
     ASSERT_TRUE(file != NULL);
     setvbuf(file, NULL, _IONBF, 0);
@@ -1533,18 +1550,16 @@ UTEST_F(codegen, realloc_failure_while_binding_parameter) {
 UTEST_F(codegen, snprintf_failures_are_reported) {
   Ast* ast = &utest_fixture->ast;
   main_program(
-      ast, block(ast, NODES(decl(ast, "i", TYPE_UNKNOWN, true, lit_int(ast, 0)),
-                            lit_double(ast, 1.5), lit_typed(ast, TYPE_UNIT),
-                            if_stmt(ast,
-                                    bin(ast, TOKEN_LT, id(ast, "i"),
-                                        lit_int(ast, 1)),
-                                    block(ast, NO_NODES), NULL),
-                            while_stmt(ast,
-                                       bin(ast, TOKEN_LT, id(ast, "i"),
-                                           lit_int(ast, 1)),
-                                       block(ast, NODES(assign(
-                                                      ast, "i",
-                                                      lit_int(ast, 1))))))));
+      ast,
+      block(
+          ast,
+          NODES(decl(ast, "i", TYPE_UNKNOWN, true, lit_int(ast, 0)),
+                lit_double(ast, 1.5), lit_typed(ast, TYPE_UNIT),
+                if_stmt(ast, bin(ast, TOKEN_LT, id(ast, "i"), lit_int(ast, 1)),
+                        block(ast, NO_NODES), NULL),
+                while_stmt(
+                    ast, bin(ast, TOKEN_LT, id(ast, "i"), lit_int(ast, 1)),
+                    block(ast, NODES(assign(ast, "i", lit_int(ast, 1))))))));
   ASSERT_FALSE(build_failed);
   size_t failing_runs = sweep_failures(ast, test_fail_snprintf_after);
   ASSERT_NE(SIZE_MAX, failing_runs);
@@ -1563,11 +1578,11 @@ UTEST_F(codegen, snprintf_failures_are_reported) {
 UTEST_F(codegen, unary_expression_type_is_inferred) {
   Ast* ast = &utest_fixture->ast;
   /* val d = -1.5; d + 1 */
-  main_program(ast, block(ast, NODES(decl(ast, "d", TYPE_UNKNOWN, false,
-                                          un(ast, TOKEN_MINUS,
-                                             lit_double(ast, 1.5))),
-                                     bin(ast, TOKEN_PLUS, id(ast, "d"),
-                                         lit_int(ast, 1)))));
+  main_program(
+      ast,
+      block(ast, NODES(decl(ast, "d", TYPE_UNKNOWN, false,
+                            un(ast, TOKEN_MINUS, lit_double(ast, 1.5))),
+                       bin(ast, TOKEN_PLUS, id(ast, "d"), lit_int(ast, 1)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   EXPECT_CODE(output, "PUSHS LF@d$0\nPUSHS int@1\nINT2FLOATS\nADDS\n");
@@ -1582,8 +1597,9 @@ UTEST_F(codegen, comparison_type_is_bool) {
                                      call(ast, "print", NODES(id(ast, "b"))))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
-  EXPECT_CODE(output, "LTS\nPOPS LF@b$0\nPUSHS LF@b$0\nPOPS LF@$t1\n"
-                      "WRITE LF@$t1\n");
+  EXPECT_CODE(output,
+              "LTS\nPOPS LF@b$0\nPUSHS LF@b$0\nPOPS LF@$t1\n"
+              "WRITE LF@$t1\n");
 }
 
 UTEST_F(codegen, very_long_identifiers_are_supported) {
@@ -1592,9 +1608,10 @@ UTEST_F(codegen, very_long_identifiers_are_supported) {
   memset(name, 'n', sizeof(name) - 1);
   name[sizeof(name) - 1] = '\0';
   /* val <name> = 1; <name> = <name> */
-  main_program(ast, block(ast, NODES(decl(ast, name, TYPE_UNKNOWN, true,
-                                          lit_int(ast, 1)),
-                                     assign(ast, name, id(ast, name)))));
+  main_program(
+      ast,
+      block(ast, NODES(decl(ast, name, TYPE_UNKNOWN, true, lit_int(ast, 1)),
+                       assign(ast, name, id(ast, name)))));
   ASSERT_FALSE(build_failed);
   ASSERT_TRUE(generate(ast, output, sizeof(output)));
   static char expected[2 * sizeof(name) + 64];
@@ -1611,8 +1628,8 @@ UTEST_F(codegen, very_long_identifiers_are_supported) {
 
 UTEST_F(codegen, missing_operand_fails) {
   Ast* ast = &utest_fixture->ast;
-  main_program(ast, block(ast, NODES(bin(ast, TOKEN_PLUS, lit_int(ast, 1),
-                                         NULL))));
+  main_program(ast,
+               block(ast, NODES(bin(ast, TOKEN_PLUS, lit_int(ast, 1), NULL))));
   ASSERT_FALSE(build_failed);
   EXPECT_FALSE(generate(ast, output, sizeof(output)));
 }

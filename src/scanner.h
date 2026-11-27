@@ -8,11 +8,8 @@
 #ifndef SCANNER_H
 #define SCANNER_H
 
-#include "function_list.h"
 #include "types.h"
 
-FunctionList *scanner_get_function_list(void);
-void scanner_free_function_list(void);
 void scanner_free_stack(void);
 Token get_next_token(void);
 

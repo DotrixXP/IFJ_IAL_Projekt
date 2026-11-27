@@ -1,3 +1,9 @@
+// hashtable.c
+// IFJ_IAL_compiler, 27. 10. 2026
+// Authors: Dominik Pazdera (xpazded00)
+// Standard: C99
+// Implementation of hash table.
+
 #include "hashtable.h"
 
 #include <stdint.h>

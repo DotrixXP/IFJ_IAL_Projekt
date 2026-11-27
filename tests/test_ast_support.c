@@ -172,8 +172,8 @@ static void dump_node(Dump* dump, const AstNode* node) {
       kind = "program";
       break;
   }
-  dump_out(dump, "(%s %s %zu:%zu", kind, type_name(node->data_type),
-           node->line, node->horizontal_pos);
+  dump_out(dump, "(%s %s %zu:%zu", kind, type_name(node->data_type), node->line,
+           node->horizontal_pos);
 
   switch (node->type) {
     case AST_NODE_LITERAL:
@@ -491,8 +491,7 @@ UTEST(support_factorial_ast, reports_every_allocation_failure) {
         all_retries_valid = false;
     } else {
       successes++;
-      if (tree.root != root ||
-          strcmp(expected_program(), dump_tree(root)) != 0)
+      if (tree.root != root || strcmp(expected_program(), dump_tree(root)) != 0)
         all_successes_valid = false;
     }
     ast_destroy(&tree);
@@ -606,4 +605,3 @@ UTEST(support_create_factorial_ast, does_not_leak_after_destroy) {
   EXPECT_TRUE(created);
   EXPECT_EQ((size_t)0, live);
 }
-

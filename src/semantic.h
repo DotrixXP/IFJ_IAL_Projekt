@@ -10,11 +10,12 @@
 #include "symtable.h"
 
 /**
- * @brief Function for performing semantic analysis on the AST. If an error is found, the function exits the program with an correspoing error code.
+ * @brief Function for performing semantic analysis on the AST. If an error is
+ * found, the function exits the program with an correspoing error code.
  *
  * @param ast_tree Output from parser
  * @param symtable Empty symbol table
  */
 void semantic_analyze(Ast* ast_tree, SymTable* symtable);
 
-#endif // SEMANTIC_H
+#endif  // SEMANTIC_H

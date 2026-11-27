@@ -41,6 +41,8 @@ static AstNode* parse_assignment(Parser* parser);
 static AstNode* parse_return(Parser* parser);
 static AstNode* parse_expr_opt(Parser* parser);
 static AstNode* parse_if(Parser* parser);
+static AstNode* parse_else_opt(Parser* parser);
+static AstNode* parse_else_body(Parser* parser);
 static AstNode* parse_while(Parser* parser);
 
 const char* token_type_to_str(TokenType type) {
@@ -130,6 +132,18 @@ const char* token_type_to_str(TokenType type) {
       return "';'";
     case TOKEN_DOT:
       return "'.'";
+    case TOKEN_KW_TRUE:
+      return "'true'";
+    case TOKEN_KW_FALSE:
+      return "'false'";
+    case TOKEN_AND:
+      return "'&&'";
+    case TOKEN_OR:
+      return "'||'";
+    case TOKEN_NOT:
+      return "'!'";
+    case TOKEN_UNDERSCORE:
+      return "'_'";
   }
   return "unknown token";  // value outside the enum
 }
@@ -213,7 +227,10 @@ static void parse_args(Parser* parser, AstList* args) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
-    case TOKEN_MINUS: {
+    case TOKEN_MINUS:
+    case TOKEN_NOT:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE: {
       AstNode* arg = parse_expr(parser);
       if (!ast_list_append(parser->ast, args, arg)) {
         error_exit(ERR_COMPILER_INTERNAL, "Failed to append a node.");
@@ -223,7 +240,9 @@ static void parse_args(Parser* parser, AstList* args) {
     case TOKEN_RPAREN:
       return;
     default:
-      syntax_error(parser, "identifier or '(' or ')' or literal or '-'");
+      syntax_error(parser,
+                   "identifier or '(' or ')' or literal or '-' or '!' or "
+                   "'true' or 'false'");
   }
 }
 
@@ -323,12 +342,15 @@ static void parse_eol_opt(Parser* parser) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
       return;
     default:
       syntax_error(parser,
                    "'import' or 'def' or identifier or '(' or dedent or 'var' "
                    "or 'val' or 'return' or 'if' or 'while' or Int literal or "
-                   "Double literal or String literal or end of line");
+                   "Double literal or String literal or end of line or 'true' "
+                   "or 'false'");
   }
 }
 
@@ -364,7 +386,10 @@ static AstNode* parse_func_body(Parser* parser) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
-    case TOKEN_MINUS: {
+    case TOKEN_MINUS:
+    case TOKEN_NOT:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE: {
       AstNode* expr = parse_expr(parser);
       parser_expect(parser, TOKEN_EOL);
       AstList expr_list = {0};
@@ -389,7 +414,8 @@ static AstNode* parse_func_body(Parser* parser) {
     default:
       syntax_error(parser,
                    "end of line or identifier or '(' or Int literal or "
-                   "Double literal or String literal or '-'");
+                   "Double literal or String literal or '-' or '!' or 'true' "
+                   "or 'false'");
   }
 }
 
@@ -439,6 +465,9 @@ static DataType parse_type(Parser* parser) {
     case TOKEN_KW_UNIT:
       parser_expect(parser, TOKEN_KW_UNIT);
       return TYPE_UNIT;
+    case TOKEN_KW_BOOLEAN:
+      parser_expect(parser, TOKEN_KW_BOOLEAN);
+      return TYPE_BOOL;
     case TOKEN_IDENTIFIER: {  // error 3
       const char* identifier = "";
       if (parser->current.value.str_value != NULL) {
@@ -446,7 +475,8 @@ static DataType parse_type(Parser* parser) {
       }
       char buff[512];
       snprintf(buff, sizeof(buff),
-               "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit', "
+               "%lu:%lu: Expected 'Int' or 'Double' or 'String' or 'Unit' or "
+               "'Boolean', "
                "got %s %s",
                (unsigned long)parser->current.line,
                (unsigned long)parser->current.horizontal_pos,
@@ -454,7 +484,8 @@ static DataType parse_type(Parser* parser) {
       error_exit(ERR_SEMANTIC_UNDEF, buff);
     }
     default:  // error 2
-      syntax_error(parser, "'Int' or 'Double' or 'String' or 'Unit'");
+      syntax_error(parser,
+                   "'Int' or 'Double' or 'String' or 'Unit' or 'Boolean'");
   }
 }
 
@@ -507,7 +538,9 @@ static void parse_statement(Parser* parser, AstList* list) {
     case TOKEN_KW_RETURN:
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
-    case TOKEN_LIT_STRING: {
+    case TOKEN_LIT_STRING:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE: {
       AstNode* stmt = parse_simple_stmt(parser);
       parse_line_end(parser);
       if (!ast_list_append(parser->ast, list, stmt)) {
@@ -530,10 +563,10 @@ static void parse_statement(Parser* parser, AstList* list) {
       return;
     }
     default:
-      syntax_error(
-          parser,
-          "identifier or '(' or 'var' or 'val' or 'return' or 'if' or "
-          "'while' or Int literal or Double literal or String literal");
+      syntax_error(parser,
+                   "identifier or '(' or 'var' or 'val' or 'return' or 'if' or "
+                   "'while' or Int literal or Double literal or String literal "
+                   "or 'true' or 'false'");
   }
 }
 
@@ -549,6 +582,8 @@ static void parse_statement_list(Parser* parser, AstList* list) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
       parse_statement(parser, list);
       parse_statement_list(parser, list);
     case TOKEN_DEDENT:
@@ -557,7 +592,7 @@ static void parse_statement_list(Parser* parser, AstList* list) {
       syntax_error(parser,
                    "identifier or '(' or dedent or 'var' or 'val' or 'return' "
                    "or 'if' or 'while' or Int literal or Double literal or "
-                   "String literal");
+                   "String literal or 'true' or 'false'");
   }
 }
 
@@ -575,13 +610,16 @@ static AstNode* parse_simple_stmt(Parser* parser) {
     case TOKEN_LIT_INT:
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
       return parse_expr(parser);
     case TOKEN_KW_RETURN:
       return parse_return(parser);
     default:
-      syntax_error(parser,
-                   "identifier or '(' or 'var' or 'val' or 'return' or Int "
-                   "literal or Double literal or String literal");
+      syntax_error(
+          parser,
+          "identifier or '(' or 'var' or 'val' or 'return' or Int "
+          "literal or Double literal or String literal or 'true' or 'false'");
   }
 }
 
@@ -676,6 +714,9 @@ static AstNode* parse_expr_opt(Parser* parser) {
     case TOKEN_LIT_DOUBLE:
     case TOKEN_LIT_STRING:
     case TOKEN_MINUS:
+    case TOKEN_NOT:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
       return parse_expr(parser);
 
     case TOKEN_EOL:
@@ -684,7 +725,8 @@ static AstNode* parse_expr_opt(Parser* parser) {
     default:
       syntax_error(parser,
                    "identifier or '(' or Int literal or Double literal or "
-                   "String literal or '-' or end of line or ';'");
+                   "String literal or '-' or end of line or ';' or '!' or "
+                   "'true' or 'false'");
   }
 }
 
@@ -696,9 +738,7 @@ static AstNode* parse_if(Parser* parser) {
     parser_expect(parser, TOKEN_KW_THEN);
     parser_expect(parser, TOKEN_EOL);
     AstNode* if_branch = parse_block(parser);
-    parser_expect(parser, TOKEN_KW_ELSE);
-    parser_expect(parser, TOKEN_EOL);
-    AstNode* else_branch = parse_block(parser);
+    AstNode* else_branch = parse_else_opt(parser);
     AstNode* node = ast_create_if(parser->ast, &if_token, condition, if_branch,
                                   else_branch);
     if (node == NULL) {
@@ -708,6 +748,44 @@ static AstNode* parse_if(Parser* parser) {
     return node;
   }
   syntax_error(parser, "'if'");
+}
+
+static AstNode* parse_else_opt(Parser* parser) {
+  switch (parser->current.type) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_LPAREN:
+    case TOKEN_DEDENT:
+    case TOKEN_KW_VAR:
+    case TOKEN_KW_VAL:
+    case TOKEN_KW_RETURN:
+    case TOKEN_KW_IF:
+    case TOKEN_KW_WHILE:
+    case TOKEN_LIT_INT:
+    case TOKEN_LIT_DOUBLE:
+    case TOKEN_LIT_STRING:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
+      return NULL;
+    case TOKEN_KW_ELSE:
+      parser_expect(parser, TOKEN_KW_ELSE);
+      return parse_else_body(parser);
+    default:
+      syntax_error(parser,
+                   "identifier or '(' or dedent or 'var' or 'val' or 'return' "
+                   "or 'if' or 'else' or 'while' or Int literal or Double "
+                   "literal or String literal or 'true' or 'false'");
+  }
+}
+
+static AstNode* parse_else_body(Parser* parser) {
+  if (parser->current.type == TOKEN_KW_IF) {
+    return parse_if(parser);
+  } else if (parser->current.type == TOKEN_EOL) {
+    parser_expect(parser, TOKEN_EOL);
+    return parse_block(parser);
+  } else {
+    syntax_error(parser, "end of line or 'if'");
+  }
 }
 
 static AstNode* parse_while(Parser* parser) {

@@ -35,9 +35,9 @@
 #define PROGRAM_OK(tokens, expected) \
   EXPECT_CHILD_OK(run_tokens(PARSE_PROGRAM, tokens, NULL, 0), expected)
 
-#define PROGRAM_SYNTAX_ERROR(tokens, message)                         \
-  EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0),      \
-                     ERR_SYNTAX, message)
+#define PROGRAM_SYNTAX_ERROR(tokens, message)                                \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0), ERR_SYNTAX, \
+                     message)
 
 /* Syntax error whose message contains `fragment`. */
 #define PROGRAM_SYNTAX_ERROR_WITH(tokens, fragment)                       \
@@ -50,10 +50,9 @@
     }                                                                     \
   } while (0)
 
-#define PROGRAM_INTERNAL_ERROR(tokens, after, message)                   \
-  EXPECT_CHILD_ERROR(                                                    \
-      run_tokens(PARSE_PROGRAM, tokens, test_fail_arena_after,     \
-                 after),                                                 \
+#define PROGRAM_INTERNAL_ERROR(tokens, after, message)                 \
+  EXPECT_CHILD_ERROR(                                                  \
+      run_tokens(PARSE_PROGRAM, tokens, test_fail_arena_after, after), \
       ERR_COMPILER_INTERNAL, "Internal compiler error: " message "\n")
 
 /* parse_type reports an identifier in place of a type as an undefined type
@@ -62,23 +61,32 @@
   EXPECT_CHILD_ERROR(run_tokens(PARSE_PROGRAM, tokens, NULL, 0),           \
                      ERR_SEMANTIC_UNDEF,                                   \
                      "Semantic error (undefined): " position               \
-                     ": Expected 'Int' or 'Double' or 'String' or 'Unit', " \
-                     "got identifier " name "\n")
+                     ": Expected 'Int' or 'Double' or 'String' or 'Unit' " \
+                     "or 'Boolean', got identifier " name "\n")
 
 #define CALL_OK(tokens, expected) \
   EXPECT_CHILD_OK(run_tokens(PARSE_CALL, tokens, NULL, 0), expected)
 
-#define CALL_SYNTAX_ERROR(tokens, message) \
-  EXPECT_CHILD_ERROR(run_tokens(PARSE_CALL, tokens, NULL, 0), ERR_SYNTAX, message)
+#define CALL_SYNTAX_ERROR(tokens, message)                                \
+  EXPECT_CHILD_ERROR(run_tokens(PARSE_CALL, tokens, NULL, 0), ERR_SYNTAX, \
+                     message)
 
-/* Start of the error message for an unexpected statement token. '-' is not
- * listed: a logical line cannot start with an operator (First(stmt-expr)). */
-#define STATEMENT_EXPECTED                                               \
-  "Expected identifier or '(' or 'var' or 'val' or 'return' or 'if' or " \
-  "'while' or Int literal or Double literal or String literal, got "
+/* Start of the error message for an unexpected statement token. '-' and '!'
+ * are not listed: a logical line cannot start with an operator
+ * (First(stmt-expr)). */
+#define STATEMENT_EXPECTED                                                \
+  "Expected identifier or '(' or 'var' or 'val' or 'return' or 'if' or "  \
+  "'while' or Int literal or Double literal or String literal or 'true' " \
+  "or 'false', got "
 #define STATEMENT_LIST_EXPECTED                                            \
   "Expected identifier or '(' or dedent or 'var' or 'val' or 'return' or " \
-  "'if' or 'while' or Int literal or Double literal or String literal, got "
+  "'if' or 'while' or Int literal or Double literal or String literal or " \
+  "'true' or 'false', got "
+/* Error message of else-opt (an unexpected token after the then block). */
+#define ELSE_OPT_EXPECTED                                                  \
+  "Expected identifier or '(' or dedent or 'var' or 'val' or 'return' or " \
+  "'if' or 'else' or 'while' or Int literal or Double literal or String "  \
+  "literal or 'true' or 'false', got "
 
 /* ======================================================= parser helpers */
 
@@ -87,36 +95,63 @@ UTEST(parser_helpers, token_type_to_str_names_every_token) {
     TokenType type;
     const char* name;
   } NAMES[] = {
-      {TOKEN_EOF, "end of file"},       {TOKEN_EOL, "end of line"},
-      {TOKEN_INDENT, "indent"},         {TOKEN_DEDENT, "dedent"},
-      {TOKEN_ERROR, "error token"},     {TOKEN_LIT_INT, "Int literal"},
+      {TOKEN_EOF, "end of file"},
+      {TOKEN_EOL, "end of line"},
+      {TOKEN_INDENT, "indent"},
+      {TOKEN_DEDENT, "dedent"},
+      {TOKEN_ERROR, "error token"},
+      {TOKEN_LIT_INT, "Int literal"},
       {TOKEN_LIT_DOUBLE, "Double literal"},
       {TOKEN_LIT_STRING, "String literal"},
-      {TOKEN_IDENTIFIER, "identifier"}, {TOKEN_AT_MAIN, "'@main'"},
-      {TOKEN_KW_DEF, "'def'"},          {TOKEN_KW_VAL, "'val'"},
-      {TOKEN_KW_VAR, "'var'"},          {TOKEN_KW_IF, "'if'"},
-      {TOKEN_KW_THEN, "'then'"},        {TOKEN_KW_ELSE, "'else'"},
-      {TOKEN_KW_WHILE, "'while'"},      {TOKEN_KW_DO, "'do'"},
-      {TOKEN_KW_RETURN, "'return'"},    {TOKEN_KW_IMPORT, "'import'"},
-      {TOKEN_KW_INT, "'Int'"},          {TOKEN_KW_DOUBLE, "'Double'"},
-      {TOKEN_KW_STRING, "'String'"},    {TOKEN_KW_UNIT, "'Unit'"},
-      {TOKEN_KW_BOOLEAN, "'Boolean'"},  {TOKEN_ASSIGN, "'='"},
-      {TOKEN_PLUS, "'+'"},              {TOKEN_MINUS, "'-'"},
-      {TOKEN_MULTIPLY, "'*'"},          {TOKEN_DIVIDE, "'/'"},
-      {TOKEN_EQ, "'=='"},               {TOKEN_NEQ, "'!='"},
-      {TOKEN_LT, "'<'"},                {TOKEN_LTE, "'<='"},
-      {TOKEN_GT, "'>'"},                {TOKEN_GTE, "'>='"},
-      {TOKEN_LPAREN, "'('"},            {TOKEN_RPAREN, "')'"},
-      {TOKEN_COLON, "':'"},             {TOKEN_COMMA, "','"},
-      {TOKEN_SEMICOLON, "';'"},         {TOKEN_DOT, "'.'"},
+      {TOKEN_IDENTIFIER, "identifier"},
+      {TOKEN_AT_MAIN, "'@main'"},
+      {TOKEN_KW_DEF, "'def'"},
+      {TOKEN_KW_VAL, "'val'"},
+      {TOKEN_KW_VAR, "'var'"},
+      {TOKEN_KW_IF, "'if'"},
+      {TOKEN_KW_THEN, "'then'"},
+      {TOKEN_KW_ELSE, "'else'"},
+      {TOKEN_KW_WHILE, "'while'"},
+      {TOKEN_KW_DO, "'do'"},
+      {TOKEN_KW_RETURN, "'return'"},
+      {TOKEN_KW_IMPORT, "'import'"},
+      {TOKEN_KW_INT, "'Int'"},
+      {TOKEN_KW_DOUBLE, "'Double'"},
+      {TOKEN_KW_STRING, "'String'"},
+      {TOKEN_KW_UNIT, "'Unit'"},
+      {TOKEN_KW_BOOLEAN, "'Boolean'"},
+      {TOKEN_ASSIGN, "'='"},
+      {TOKEN_KW_TRUE, "'true'"},
+      {TOKEN_KW_FALSE, "'false'"},
+      {TOKEN_PLUS, "'+'"},
+      {TOKEN_MINUS, "'-'"},
+      {TOKEN_MULTIPLY, "'*'"},
+      {TOKEN_DIVIDE, "'/'"},
+      {TOKEN_NOT, "'!'"},
+      {TOKEN_AND, "'&&'"},
+      {TOKEN_OR, "'||'"},
+      {TOKEN_EQ, "'=='"},
+      {TOKEN_NEQ, "'!='"},
+      {TOKEN_LT, "'<'"},
+      {TOKEN_LTE, "'<='"},
+      {TOKEN_GT, "'>'"},
+      {TOKEN_GTE, "'>='"},
+      {TOKEN_LPAREN, "'('"},
+      {TOKEN_RPAREN, "')'"},
+      {TOKEN_COLON, "':'"},
+      {TOKEN_COMMA, "','"},
+      {TOKEN_SEMICOLON, "';'"},
+      {TOKEN_DOT, "'.'"},
+      {TOKEN_UNDERSCORE, "'_'"},
   };
   size_t count = sizeof(NAMES) / sizeof(NAMES[0]);
-  // Every token type is listed (TOKEN_DOT is the last one).
-  EXPECT_EQ((size_t)TOKEN_DOT + 1, count);
+  // Every token type is listed (TOKEN_UNDERSCORE is the last one).
+  EXPECT_EQ((size_t)TOKEN_UNDERSCORE + 1, count);
   for (size_t i = 0; i < count; i++) {
     EXPECT_STREQ(NAMES[i].name, token_type_to_str(NAMES[i].type));
   }
-  EXPECT_STREQ("unknown token", token_type_to_str((TokenType)(TOKEN_DOT + 1)));
+  EXPECT_STREQ("unknown token",
+               token_type_to_str((TokenType)(TOKEN_UNDERSCORE + 1)));
 }
 
 /** @brief malloc'd copy of text (test helper). */
@@ -161,8 +196,8 @@ UTEST(parser_helpers, token_save_moves_string_out_of_current) {
   Parser parser = {0};
   char* name = duplicate("saved");
   ASSERT_NE(NULL, name);
-  parser.current = (Token){.type = TOKEN_IDENTIFIER, .line = 3,
-                           .horizontal_pos = 4};
+  parser.current =
+      (Token){.type = TOKEN_IDENTIFIER, .line = 3, .horizontal_pos = 4};
   parser.current.value.str_value = name;
   Token saved = token_save(&parser);
   EXPECT_EQ(TOKEN_IDENTIFIER, saved.type);
@@ -190,17 +225,17 @@ static void next_and_peek_body(const void* context) {
   inject_tokens("a b c");
   Parser parser = {0};
   parser_next(&parser);
-  trace_token(trace, sizeof(trace), parser.current);  // a
+  trace_token(trace, sizeof(trace), parser.current);        // a
   trace_token(trace, sizeof(trace), parser_peek(&parser));  // b
   // A second peek returns the same token without reading another one.
   trace_token(trace, sizeof(trace), parser_peek(&parser));  // b
-  trace_token(trace, sizeof(trace), parser.current);  // still a
+  trace_token(trace, sizeof(trace), parser.current);        // still a
   parser_next(&parser);  // takes the peeked b
   trace_token(trace, sizeof(trace), parser.current);
   parser_next(&parser);
   trace_token(trace, sizeof(trace), parser.current);  // c
   parser_next(&parser);
-  trace_token(trace, sizeof(trace), parser.current);  // EOF
+  trace_token(trace, sizeof(trace), parser.current);        // EOF
   trace_token(trace, sizeof(trace), parser_peek(&parser));  // EOF again
   parser_next(&parser);
   // All identifier strings were freed by parser_next.
@@ -328,6 +363,8 @@ UTEST(parser_prog, invalid_prolog) {
   PROGRAM_SYNTAX_ERROR("import ifj26 . ifj26 EOL",
                        "Syntactic error: 1:4: Expected '*', got identifier "
                        "ifj26\n");
+  PROGRAM_SYNTAX_ERROR("import ifj26 . _ EOL",
+                       "Syntactic error: 1:4: Expected '*', got '_' \n");
   PROGRAM_SYNTAX_ERROR("import ifj26 . * def f ( ) = 1 EOL",
                        "Syntactic error: 1:5: Expected end of line, got 'def' "
                        "\n");
@@ -349,8 +386,7 @@ UTEST(parser_prog, only_functions_at_top_level) {
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) = 1 EOL val x = 1 EOL",
                             "3:1: Expected '@main' or 'def' or end of file, "
                             "got 'val'");
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "EOL def f ( ) = 1 EOL",
-                            "got end of line");
+  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "EOL def f ( ) = 1 EOL", "got end of line");
 }
 
 /* =========================================================== functions */
@@ -378,8 +414,9 @@ UTEST(parser_functions, functions_keep_their_order) {
 }
 
 UTEST(parser_functions, more_main_annotations_are_left_to_semantics) {
-  PROGRAM_OK(PROLOG "@main def a ( ) = 1 EOL @main def b ( ) = 2 EOL",
-             "(prog (@main def a () ? (block 1)) (@main def b () ? (block 2)))");
+  PROGRAM_OK(
+      PROLOG "@main def a ( ) = 1 EOL @main def b ( ) = 2 EOL",
+      "(prog (@main def a () ? (block 1)) (@main def b () ? (block 2)))");
 }
 
 UTEST(parser_functions, block_body) {
@@ -405,8 +442,9 @@ UTEST(parser_functions, expression_body_starts) {
 UTEST(parser_functions, expression_body_is_one_statement_block) {
   // The block wrapped around a one-line body has exactly one statement, so
   // semantics and codegen see the same shape as a block body.
-  PROGRAM_OK(PROLOG "def f ( ) = a + b EOL def g ( ) = EOL INDENT a + b EOL "
-                    "DEDENT",
+  PROGRAM_OK(PROLOG
+             "def f ( ) = a + b EOL def g ( ) = EOL INDENT a + b EOL "
+             "DEDENT",
              "(prog (def f () ? (block (+ a b))) (def g () ? (block (+ a "
              "b))))");
 }
@@ -416,8 +454,8 @@ UTEST(parser_functions, invalid_main_annotation) {
                        "Syntactic error: 2:2: Expected 'import' or 'def' or "
                        "identifier or '(' or dedent or 'var' or 'val' or "
                        "'return' or 'if' or 'while' or Int literal or Double "
-                       "literal or String literal or end of line, got "
-                       "'@main' \n");
+                       "literal or String literal or end of line or 'true' "
+                       "or 'false', got '@main' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "@main = 1 EOL", "got '='");
   // Only one EOL is allowed between @main and def.
   PROGRAM_SYNTAX_ERROR(PROLOG "@main EOL EOL def main ( ) = 1 EOL",
@@ -443,7 +481,7 @@ UTEST(parser_functions, invalid_header) {
                        "\n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) : = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got '=' \n");
+                       "'String' or 'Unit' or 'Boolean', got '=' \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def def ( ) = 1 EOL",
                             "Expected identifier, got 'def'");
 }
@@ -452,13 +490,15 @@ UTEST(parser_functions, invalid_body) {
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = EOF",
                        "Syntactic error: 2:6: Expected end of line or "
                        "identifier or '(' or Int literal or Double literal or "
-                       "String literal or '-', got end of file \n");
+                       "String literal or '-' or '!' or 'true' or 'false', got "
+                       "end of file \n");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) = val x = 1 EOL", "got 'val'");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) = return 1 EOL", "got 'return'");
   PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) = if a then EOL", "got 'if'");
   // A one-line body is one expression ended by EOL.
-  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = 1 ; EOL",
-                       "Syntactic error: 2:7: Expected end of line, got ';' \n");
+  PROGRAM_SYNTAX_ERROR(
+      PROLOG "def f ( ) = 1 ; EOL",
+      "Syntactic error: 2:7: Expected end of line, got ';' \n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( ) = 1 then EOL",
                        "Syntactic error: 2:7: Expected end of line, got 'then' "
                        "\n");
@@ -491,10 +531,10 @@ UTEST(parser_params, one_parameter) {
 
 UTEST(parser_params, every_parameter_type) {
   PROGRAM_OK(PROLOG
-             "def f ( a : Int , b : Double , c : String , d : Unit ) : Double "
-             "= a EOL",
-             "(prog (def f (a:Int b:Double c:String d:Unit) Double (block "
-             "a)))");
+             "def f ( a : Int , b : Double , c : String , d : Unit , "
+             "e : Boolean ) : Double = a EOL",
+             "(prog (def f (a:Int b:Double c:String d:Unit e:Boolean) Double "
+             "(block a)))");
 }
 
 UTEST(parser_params, every_return_type) {
@@ -506,6 +546,8 @@ UTEST(parser_params, every_return_type) {
              "(prog (def f () String (block 1)))");
   PROGRAM_OK(PROLOG "def f ( ) : Unit = 1 EOL",
              "(prog (def f () Unit (block 1)))");
+  PROGRAM_OK(PROLOG "def f ( ) : Boolean = 1 EOL",
+             "(prog (def f () Boolean (block 1)))");
 }
 
 UTEST(parser_params, trailing_comma_is_left_to_scanner) {
@@ -526,7 +568,7 @@ UTEST(parser_params, invalid_parameters) {
                        "Syntactic error: 2:5: Expected ':', got ')' \n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : ) = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got ')' \n");
+                       "'String' or 'Unit' or 'Boolean', got ')' \n");
   PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : Int b : Int ) = 1 EOL",
                        "Syntactic error: 2:7: Expected ',' or ')', got "
                        "identifier b\n");
@@ -538,13 +580,12 @@ UTEST(parser_params, invalid_parameters) {
 }
 
 UTEST(parser_params, invalid_types) {
-  // Boolean is a keyword but not a type in the basic assignment (syntax
-  // error); an identifier is a use of an undefined type (exit 3).
-  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : Boolean ) = 1 EOL",
+  // A keyword other than a type is a syntax error; an identifier is a use of
+  // an undefined type (exit 3). Boolean is a type (BOOLTHEN).
+  PROGRAM_SYNTAX_ERROR(PROLOG "def f ( a : true ) = 1 EOL",
                        "Syntactic error: 2:6: Expected 'Int' or 'Double' or "
-                       "'String' or 'Unit', got 'Boolean' \n");
-  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) : Boolean = 1 EOL",
-                            "got 'Boolean'");
+                       "'String' or 'Unit' or 'Boolean', got 'true' \n");
+  PROGRAM_SYNTAX_ERROR_WITH(PROLOG "def f ( ) : def = 1 EOL", "got 'def'");
   PROGRAM_UNDEFINED_TYPE(PROLOG "def f ( a : Integer ) = 1 EOL", "2:6",
                          "Integer");
   PROGRAM_UNDEFINED_TYPE(PROLOG "def f ( ) : x = 1 EOL", "2:6", "x");
@@ -571,9 +612,14 @@ UTEST(parser_blocks, every_expression_start_as_statement) {
     const char* tokens;
     const char* ast;
   } STARTS[] = {
-      {"a", "a"},       {"1", "1"},          {"2.5", "2.5d"},
-      {"\"s\"", "\"s\""}, {"( )", "()"},     {"( a )", "a"},
-      {"( - a )", "(neg a)"}, {"f ( )", "(call f)"},
+      {"a", "a"},
+      {"1", "1"},
+      {"2.5", "2.5d"},
+      {"\"s\"", "\"s\""},
+      {"( )", "()"},
+      {"( a )", "a"},
+      {"( - a )", "(neg a)"},
+      {"f ( )", "(call f)"},
   };
   for (size_t i = 0; i < sizeof(STARTS) / sizeof(STARTS[0]); i++) {
     char tokens[256];
@@ -581,8 +627,7 @@ UTEST(parser_blocks, every_expression_start_as_statement) {
     snprintf(tokens, sizeof(tokens), IN_MAIN("%s EOL"), STARTS[i].tokens);
     snprintf(expected, sizeof(expected), MAIN_AST("%s"), STARTS[i].ast);
     PROGRAM_OK(tokens, expected);
-    snprintf(tokens, sizeof(tokens), IN_MAIN("x EOL %s EOL"),
-             STARTS[i].tokens);
+    snprintf(tokens, sizeof(tokens), IN_MAIN("x EOL %s EOL"), STARTS[i].tokens);
     snprintf(expected, sizeof(expected), MAIN_AST("x %s"), STARTS[i].ast);
     PROGRAM_OK(tokens, expected);
   }
@@ -617,8 +662,7 @@ UTEST(parser_blocks, invalid_statement_list) {
                        "')' \n");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOL else EOL"), "got 'else'");
   // Unexpected indentation inside a block.
-  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOL INDENT y EOL DEDENT"),
-                            "got indent");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOL INDENT y EOL DEDENT"), "got indent");
 }
 
 UTEST(parser_blocks, statement_cannot_start_with_operator) {
@@ -633,9 +677,15 @@ UTEST(parser_blocks, statement_cannot_start_with_operator) {
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("while x do EOL INDENT 1 EOL DEDENT "
                                     "- a EOL"),
                             STATEMENT_LIST_EXPECTED "'-'");
+  // Unary '!' (BOOLTHEN) is an operator too.
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("! a EOL"),
+                       "Syntactic error: 3:2: " STATEMENT_EXPECTED "'!' \n");
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("x EOL ! a EOL"),
+                       "Syntactic error: 4:1: " STATEMENT_LIST_EXPECTED
+                       "'!' \n");
   // Binary operators cannot start a statement either.
-  static const char* const OPERATORS[] = {
-      "+", "*", "/", "<", "<=", ">", ">=", "==", "!="};
+  static const char* const OPERATORS[] = {"+",  "*",  "/",  "<",  "<=", ">",
+                                          ">=", "==", "!=", "&&", "||"};
   for (size_t i = 0; i < sizeof(OPERATORS) / sizeof(OPERATORS[0]); i++) {
     char tokens[256];
     char fragment[64];
@@ -687,6 +737,7 @@ UTEST(parser_statements, variable_definition) {
   PROGRAM_OK(IN_MAIN("var x : String = \"s\" EOL"),
              MAIN_AST("(var x:String \"s\")"));
   PROGRAM_OK(IN_MAIN("val x : Unit = ( ) EOL"), MAIN_AST("(val x:Unit ())"));
+  PROGRAM_OK(IN_MAIN("var x : Boolean = a EOL"), MAIN_AST("(var x:Boolean a)"));
   PROGRAM_OK(IN_MAIN("val x = f ( a , b ) EOL"),
              MAIN_AST("(val x:? (call f a b))"));
 }
@@ -720,10 +771,12 @@ UTEST(parser_statements, semicolons) {
                       "(if x (block 1) (block 2))"));
   PROGRAM_OK(IN_MAIN("x ; while x do EOL INDENT 1 EOL DEDENT"),
              MAIN_AST("x (while x (block 1))"));
-  // A statement cannot start with '-' after ';' either (grammar uses
+  // A statement cannot start with '-' or '!' after ';' either (grammar uses
   // First(stmt-expr) for every statement, not only at the line start).
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x ; - a EOL"),
-                            "String literal or end of line, got '-'");
+                            "end of line or 'true' or 'false', got '-'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x ; ! a EOL"),
+                            "end of line or 'true' or 'false', got '!'");
 }
 
 UTEST(parser_statements, invalid_line_end) {
@@ -733,7 +786,8 @@ UTEST(parser_statements, invalid_line_end) {
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x do EOL"), "got 'do'");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x , y EOL"), "got ','");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x ) EOL"), "got ')'");
-  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOF"), "encountered an unexpected token");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOF"),
+                            "encountered an unexpected token");
 }
 
 UTEST(parser_statements, invalid_semicolons) {
@@ -748,10 +802,10 @@ UTEST(parser_statements, invalid_variable_definition) {
   PROGRAM_SYNTAX_ERROR(IN_MAIN("val x 1 EOL"),
                        "Syntactic error: 3:4: Expected ':' or '=', got Int "
                        "literal \n");
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("var x : Int 1 EOL"),
-                       "Syntactic error: 3:6: Expected '=', got Int literal \n");
-  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("var x : Boolean = 1 EOL"),
-                            "got 'Boolean'");
+  PROGRAM_SYNTAX_ERROR(
+      IN_MAIN("var x : Int 1 EOL"),
+      "Syntactic error: 3:6: Expected '=', got Int literal \n");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("var x : false = 1 EOL"), "got 'false'");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("var x EOL"), "got end of line");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("var x = EOL"), "cannot be followed by");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("val x = val y = 1 EOL"),
@@ -779,7 +833,8 @@ UTEST(parser_statements, invalid_return) {
   PROGRAM_SYNTAX_ERROR(IN_MAIN("return then EOL"),
                        "Syntactic error: 3:3: Expected identifier or '(' or "
                        "Int literal or Double literal or String literal or '-' "
-                       "or end of line or ';', got 'then' \n");
+                       "or end of line or ';' or '!' or 'true' or 'false', got "
+                       "'then' \n");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("return return EOL"), "got 'return'");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("return x y EOL"), "cannot be followed by");
 }
@@ -801,11 +856,80 @@ UTEST(parser_if_while, condition_kinds) {
 }
 
 UTEST(parser_if_while, else_if_chain) {
-  // "else if" is written as an if nested in the else block.
+  // An if nested in the else block.
   PROGRAM_OK(IN_MAIN("if a then EOL INDENT 1 EOL DEDENT else EOL INDENT "
                      "if b then EOL INDENT 2 EOL DEDENT else EOL INDENT 3 EOL "
                      "DEDENT DEDENT"),
              MAIN_AST("(if a (block 1) (block (if b (block 2) (block 3))))"));
+  // BOOLTHEN "else if" (else-body -> if): the else branch is the if node
+  // itself, not a block.
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT 1 EOL DEDENT else if b then EOL "
+                     "INDENT 2 EOL DEDENT else EOL INDENT 3 EOL DEDENT"),
+             MAIN_AST("(if a (block 1) (if b (block 2) (block 3)))"));
+  // The chain does not have to end with else.
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT 1 EOL DEDENT else if b then EOL "
+                     "INDENT 2 EOL DEDENT x EOL"),
+             MAIN_AST("(if a (block 1) (if b (block 2) <null>)) x"));
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT 1 EOL DEDENT else if b then EOL "
+                     "INDENT 2 EOL DEDENT else if c then EOL INDENT 3 EOL "
+                     "DEDENT else EOL INDENT 4 EOL DEDENT"),
+             MAIN_AST("(if a (block 1) (if b (block 2) (if c (block 3) "
+                      "(block 4))))"));
+}
+
+UTEST(parser_if_while, if_without_else) {
+  // BOOLTHEN: else-opt -> eps, the else branch is NULL.
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT x EOL DEDENT"),
+             MAIN_AST("(if a (block x) <null>)"));
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT x EOL DEDENT y EOL"),
+             MAIN_AST("(if a (block x) <null>) y"));
+  PROGRAM_OK(PROLOG
+             "def f ( ) = EOL INDENT if a then EOL INDENT x EOL DEDENT "
+             "DEDENT def g ( ) = 1 EOL",
+             "(prog (def f () ? (block (if a (block x) <null>))) (def g () ? "
+             "(block 1)))");
+}
+
+UTEST(parser_if_while, statement_kinds_after_if_without_else) {
+  // Predict(else-opt-eps) = Follow(else-opt) = DEDENT and First(statement).
+  static const struct {
+    const char* tokens;
+    const char* ast;
+  } NEXT[] = {
+      {"y EOL", "y"},
+      {"( y ) EOL", "y"},
+      {"( ) EOL", "()"},
+      {"var y = 1 EOL", "(var y:? 1)"},
+      {"val y = 1 EOL", "(val y:? 1)"},
+      {"return EOL", "(return)"},
+      {"1 EOL", "1"},
+      {"2.5 EOL", "2.5d"},
+      {"\"s\" EOL", "\"s\""},
+      {"true EOL", "true"},
+      {"false EOL", "false"},
+      {"if b then EOL INDENT y EOL DEDENT", "(if b (block y) <null>)"},
+      {"while b do EOL INDENT y EOL DEDENT", "(while b (block y))"},
+  };
+  for (size_t i = 0; i < sizeof(NEXT) / sizeof(NEXT[0]); i++) {
+    char tokens[256];
+    char expected[256];
+    snprintf(tokens, sizeof(tokens),
+             IN_MAIN("if a then EOL INDENT x EOL DEDENT %s"), NEXT[i].tokens);
+    snprintf(expected, sizeof(expected), MAIN_AST("(if a (block x) <null>) %s"),
+             NEXT[i].ast);
+    PROGRAM_OK(tokens, expected);
+  }
+}
+
+UTEST(parser_if_while, dangling_else_follows_indentation) {
+  // DEDENT ends the inner if, so else belongs to the outer one.
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT if b then EOL INDENT x EOL DEDENT "
+                     "DEDENT else EOL INDENT y EOL DEDENT"),
+             MAIN_AST("(if a (block (if b (block x) <null>)) (block y))"));
+  // Without that DEDENT, else belongs to the inner if.
+  PROGRAM_OK(IN_MAIN("if a then EOL INDENT if b then EOL INDENT x EOL DEDENT "
+                     "else EOL INDENT y EOL DEDENT DEDENT"),
+             MAIN_AST("(if a (block (if b (block x) (block y))) <null>)"));
 }
 
 UTEST(parser_if_while, nested_blocks) {
@@ -817,9 +941,10 @@ UTEST(parser_if_while, nested_blocks) {
 }
 
 UTEST(parser_if_while, if_as_function_body_end) {
-  PROGRAM_OK(PROLOG "def f ( ) = EOL INDENT if a then EOL INDENT return 1 EOL "
-                    "DEDENT else EOL INDENT return 2 EOL DEDENT DEDENT "
-                    "def g ( ) = 1 EOL",
+  PROGRAM_OK(PROLOG
+             "def f ( ) = EOL INDENT if a then EOL INDENT return 1 EOL "
+             "DEDENT else EOL INDENT return 2 EOL DEDENT DEDENT "
+             "def g ( ) = 1 EOL",
              "(prog (def f () ? (block (if a (block (return 1)) (block "
              "(return 2))))) (def g () ? (block 1)))");
 }
@@ -833,7 +958,8 @@ UTEST(parser_if_while, invalid_if) {
   PROGRAM_SYNTAX_ERROR(IN_MAIN("if a EOL"),
                        "Syntactic error: 3:4: Expected 'then', got end of line "
                        "\n");
-  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a do EOL"), "Expected 'then', got 'do'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a do EOL"),
+                            "Expected 'then', got 'do'");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if then EOL"), "cannot be followed by");
   PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then INDENT x EOL DEDENT"),
                        "Syntactic error: 3:5: Expected end of line, got indent "
@@ -843,26 +969,51 @@ UTEST(parser_if_while, invalid_if) {
                        "x\n");
 }
 
-UTEST(parser_if_while, else_is_mandatory) {
-  PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then EOL INDENT x EOL DEDENT y EOL"),
-                       "Syntactic error: 5:2: Expected 'else', got identifier "
-                       "y\n");
-  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT"),
-                            "Expected 'else', got dedent");
+UTEST(parser_if_while, invalid_token_after_then_block) {
+  // else-opt: neither 'else' nor a token that can follow the if statement.
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then EOL INDENT x EOL DEDENT ; EOL"),
+                       "Syntactic error: 5:2: " ELSE_OPT_EXPECTED "';' \n");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT - y "
+                                    "EOL"),
+                            ELSE_OPT_EXPECTED "'-'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT ! y "
+                                    "EOL"),
+                            ELSE_OPT_EXPECTED "'!'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT then "
+                                    "EOL"),
+                            ELSE_OPT_EXPECTED "'then'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT "
+                                    "INDENT y EOL DEDENT"),
+                            ELSE_OPT_EXPECTED "indent");
 }
 
 UTEST(parser_if_while, invalid_else) {
-  // "else if" on one line is not in the basic assignment.
+  // else-body: end of line (block) or 'if' (else if).
+  PROGRAM_SYNTAX_ERROR(IN_MAIN("if a then EOL INDENT x EOL DEDENT else y EOL"),
+                       "Syntactic error: 5:3: Expected end of line or 'if', "
+                       "got identifier y\n");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
-                                    "if b then EOL INDENT y EOL DEDENT else "
-                                    "EOL INDENT z EOL DEDENT"),
-                            "Expected end of line, got 'if'");
+                                    "else EOL INDENT y EOL DEDENT"),
+                            "Expected end of line or 'if', got 'else'");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
+                                    "while b do EOL INDENT y EOL DEDENT"),
+                            "Expected end of line or 'if', got 'while'");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
                                     "EOL y EOL"),
                             "Expected indent, got identifier y");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
                                     "EOL INDENT DEDENT"),
                             STATEMENT_EXPECTED "dedent");
+  // "else if" needs a whole if header.
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
+                                    "if b EOL INDENT y EOL DEDENT"),
+                            "Expected 'then', got end of line");
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("if a then EOL INDENT x EOL DEDENT else "
+                                    "if b then y EOL"),
+                            "Expected end of line, got identifier y");
+  // else without a preceding if.
+  PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("x EOL else EOL INDENT y EOL DEDENT"),
+                            STATEMENT_LIST_EXPECTED "'else'");
 }
 
 UTEST(parser_if_while, invalid_while) {
@@ -877,6 +1028,55 @@ UTEST(parser_if_while, invalid_while) {
                        "identifier x\n");
   PROGRAM_SYNTAX_ERROR_WITH(IN_MAIN("while a do EOL DEDENT"),
                             "Expected indent, got dedent");
+}
+
+/* ============================================================ BOOLTHEN */
+
+/* 'true' and 'false' are in First(stmt-expr) and First(expr), '!' only in
+ * First(expr). The LL parser passes them to the precedence analysis. */
+
+UTEST(parser_boolthen, boolean_literal_starts_statement) {
+  // statement, statement-list
+  PROGRAM_OK(IN_MAIN("true EOL"), MAIN_AST("true"));
+  PROGRAM_OK(IN_MAIN("false EOL"), MAIN_AST("false"));
+  PROGRAM_OK(IN_MAIN("x EOL true EOL"), MAIN_AST("x true"));
+  PROGRAM_OK(IN_MAIN("x EOL false EOL"), MAIN_AST("x false"));
+  // eol-opt after ';'
+  PROGRAM_OK(IN_MAIN("x ; true EOL"), MAIN_AST("x true"));
+  PROGRAM_OK(IN_MAIN("x ; false EOL"), MAIN_AST("x false"));
+  // A boolean literal can start a longer expression statement.
+  PROGRAM_OK(IN_MAIN("true && a EOL"), MAIN_AST("(&& true a)"));
+}
+
+UTEST(parser_boolthen, boolean_expression_starts) {
+  // func-body-line
+  PROGRAM_OK(PROLOG "def f ( ) = true EOL", "(prog (def f () ? (block true)))");
+  PROGRAM_OK(PROLOG "def f ( ) = false EOL",
+             "(prog (def f () ? (block false)))");
+  PROGRAM_OK(PROLOG "def f ( ) = ! a EOL",
+             "(prog (def f () ? (block (unary! a))))");
+  // expr-opt after return
+  PROGRAM_OK(IN_MAIN("return true EOL"), MAIN_AST("(return true)"));
+  PROGRAM_OK(IN_MAIN("return false EOL"), MAIN_AST("(return false)"));
+  PROGRAM_OK(IN_MAIN("return ! a EOL"), MAIN_AST("(return (unary! a))"));
+  // args
+  CALL_OK("f ( true ) EOL", "(call f true) @ end of line");
+  CALL_OK("f ( false ) EOL", "(call f false) @ end of line");
+  CALL_OK("f ( ! a ) EOL", "(call f (unary! a)) @ end of line");
+  CALL_OK("f ( a , true ) EOL", "(call f a true) @ end of line");
+}
+
+UTEST(parser_boolthen, boolean_operators_in_statements) {
+  // Conditions of if and while.
+  PROGRAM_OK(IN_MAIN("if a && b then EOL INDENT x EOL DEDENT"),
+             MAIN_AST("(if (&& a b) (block x) <null>)"));
+  PROGRAM_OK(IN_MAIN("while ! a || b do EOL INDENT x EOL DEDENT"),
+             MAIN_AST("(while (|| (unary! a) b) (block x))"));
+  // Right-hand sides of declarations and assignments.
+  PROGRAM_OK(IN_MAIN("val b : Boolean = x < 1 && ! y EOL"),
+             MAIN_AST("(val b:Boolean (&& (< x 1) (unary! y)))"));
+  PROGRAM_OK(IN_MAIN("var b = true EOL b = b || false EOL"),
+             MAIN_AST("(var b:? true) (= b (|| b false))"));
 }
 
 /* ========================================================== func call */
@@ -911,10 +1111,12 @@ UTEST(parser_calls, invalid_call) {
                     "line \n");
   CALL_SYNTAX_ERROR("f ( ; ) EOL",
                     "Syntactic error: 1:3: Expected identifier or '(' or ')' "
-                    "or literal or '-', got ';' \n");
+                    "or literal or '-' or '!' or 'true' or 'false', got ';' "
+                    "\n");
   CALL_SYNTAX_ERROR("f ( a , EOL",
                     "Syntactic error: 1:5: Expected identifier or '(' or ')' "
-                    "or literal or '-', got end of line \n");
+                    "or literal or '-' or '!' or 'true' or 'false', got end "
+                    "of line \n");
 }
 
 UTEST(parser_calls, call_statement_with_invalid_arguments) {
@@ -937,8 +1139,8 @@ static void write_list_positions(const AstList* list, char* out, size_t size) {
 
 static void write_positions(const AstNode* node, char* out, size_t size) {
   static const char* const KINDS[] = {
-      "literal", "id",   "var",  "unary", "binary", "assign", "if",
-      "while",   "def",  "call", "return", "param", "block",  "prog",
+      "literal", "id",  "var",  "unary",  "binary", "assign", "if",
+      "while",   "def", "call", "return", "param",  "block",  "prog",
   };
   if (node == NULL) {
     return;
@@ -1007,15 +1209,16 @@ static void positions_body(const void* context) {
 UTEST(parser_ast, nodes_keep_token_positions) {
   ChildResult result;
   run_child(positions_body,
-            PROLOG "def f ( a : Int ) : Int = EOL "     // line 2
-                   "INDENT val x = - a + 1 EOL "       // line 3
-                   "x = g ( x , ( ) ) EOL "            // line 4
-                   "if x then EOL "                    // line 5
-                   "INDENT return x EOL "              // line 6
-                   "DEDENT else EOL "                  // line 7
-                   "INDENT while x do EOL "            // line 8
-                   "INDENT 2.5 EOL "                   // line 9
-                   "DEDENT DEDENT DEDENT",
+            PROLOG
+            "def f ( a : Int ) : Int = EOL "  // line 2
+            "INDENT val x = - a + 1 EOL "     // line 3
+            "x = g ( x , ( ) ) EOL "          // line 4
+            "if x then EOL "                  // line 5
+            "INDENT return x EOL "            // line 6
+            "DEDENT else EOL "                // line 7
+            "INDENT while x do EOL "          // line 8
+            "INDENT 2.5 EOL "                 // line 9
+            "DEDENT DEDENT DEDENT",
             NULL, &result);
   // def/param/var/assign/call use the identifier, operators their own
   // token, a block and the program the position of their first item.
@@ -1123,7 +1326,8 @@ UTEST(parser_failures, call_nodes) {
   // 0 a, 1 append argument, 2 call
   EXPECT_CHILD_ERROR(
       run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_after, 1),
-      ERR_COMPILER_INTERNAL, "Internal compiler error: Failed to append a node.\n");
+      ERR_COMPILER_INTERNAL,
+      "Internal compiler error: Failed to append a node.\n");
   EXPECT_CHILD_ERROR(
       run_tokens(PARSE_CALL, "f ( a ) EOL", test_fail_arena_after, 2),
       ERR_COMPILER_INTERNAL,

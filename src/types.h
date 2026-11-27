@@ -7,6 +7,7 @@
 #ifndef TYPES_H
 #define TYPES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -17,7 +18,7 @@ typedef enum {
   TYPE_STRING,
   TYPE_UNIT,
   TYPE_BOOL,
-  TYPE_ANY 
+  TYPE_ANY
 } DataType;
 
 /**
@@ -52,11 +53,16 @@ typedef enum {
   TOKEN_KW_STRING,
   TOKEN_KW_UNIT,
   TOKEN_KW_BOOLEAN,
+  TOKEN_KW_TRUE,
+  TOKEN_KW_FALSE,
   TOKEN_ASSIGN,
   TOKEN_PLUS,
   TOKEN_MINUS,
   TOKEN_MULTIPLY,
   TOKEN_DIVIDE,
+  TOKEN_NOT,
+  TOKEN_AND,
+  TOKEN_OR,
   TOKEN_EQ,
   TOKEN_NEQ,
   TOKEN_LT,
@@ -69,6 +75,7 @@ typedef enum {
   TOKEN_COMMA,
   TOKEN_SEMICOLON,
   TOKEN_DOT,
+  TOKEN_UNDERSCORE,
 } TokenType;
 
 /**
@@ -79,6 +86,7 @@ typedef union {
   int64_t int_value;
   double fp_value;
   char* str_value;
+  bool bool_value;
 } TokenValue;
 
 typedef struct {

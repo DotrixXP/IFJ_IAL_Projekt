@@ -16,7 +16,6 @@
 
 #include "dynamic_string.h"
 #include "error_handler.h"
-#include "function_list.h"
 #include "stack.h"
 #include "utils.h"
 
@@ -45,14 +44,13 @@ typedef enum {
   STATE_GREATER,
   STATE_STRING_ESCAPE,
   STATE_AFTER_MULTILINE_COMMENT,
-
+  STATE_OR,
+  STATE_NOT,
+  STATE_AND
 } ScannerState;
 
 static size_t current_line = 1;
 static size_t current_horizontal_pos = 0;
-
-static FunctionList* function_list = NULL;
-static bool expecting_func_identifier = false;
 
 static bool tab_flag = false;
 static bool at_line_start = true;
@@ -75,8 +73,6 @@ static size_t block_comment_depth = 0;
 static bool block_comment_has_newline = false;
 static bool suppress_empty_eol = true;
 
-FunctionList* scanner_get_function_list(void) { return function_list; }
-
 void scanner_free_stack(void) {
   if (indent_stack != NULL) {
     stack_destroy(indent_stack);
@@ -85,19 +81,6 @@ void scanner_free_stack(void) {
   if (bracket_indent_stack != NULL) {
     stack_destroy(bracket_indent_stack);
     bracket_indent_stack = NULL;
-  }
-}
-
-void scanner_free_function_list(void) {
-  if (function_list != NULL) {
-    function_list_free(function_list);
-    function_list = NULL;
-  }
-}
-
-void check_tab_flag(void) {
-  if (tab_flag) {
-    error_exit(ERR_LEX, "Unexpected tab character at the beginning of a line");
   }
 }
 
@@ -287,7 +270,10 @@ Token get_next_token(void) {
           line_starts_with_closing_bracket = true;
         }
 
-        check_tab_flag();
+        if (tab_flag) {
+          error_exit(ERR_LEX,
+                     "Unexpected tab character at the beginning of a line");
+        }
         at_line_start = false;
         if (character != '/') {
           suppress_empty_eol = false;
@@ -475,18 +461,45 @@ Token get_next_token(void) {
 
         if (character == '!') {
           trailing_comma = false;
-          char next_character = read_character();
-          if (next_character == '=') {
-            return create_token(TOKEN_NEQ, current_line,
-                                current_horizontal_pos);
-          } else {
-            error_exit(ERR_LEX, "Invalid character after '!'");
-          }
+          state = STATE_NOT;
+          continue;
+        }
+
+        if (character == '|') {
+          trailing_comma = false;
+          state = STATE_OR;
+          continue;
+        }
+
+        if (character == '&') {
+          trailing_comma = false;
+          state = STATE_AND;
           continue;
         }
 
         error_exit(ERR_LEX, "Invalid character");
         break;
+      case STATE_OR:
+        if (character == '|') {
+          return create_token(TOKEN_OR, current_line, current_horizontal_pos);
+        } else {
+          error_exit(ERR_LEX, "Invalid character after '|'");
+        }
+        continue;
+      case STATE_AND:
+        if (character == '&') {
+          return create_token(TOKEN_AND, current_line, current_horizontal_pos);
+        } else {
+          error_exit(ERR_LEX, "Invalid character after '&'");
+        }
+        continue;
+      case STATE_NOT:
+        if (character == '=') {
+          return create_token(TOKEN_NEQ, current_line, current_horizontal_pos);
+        } else {
+          unget_character(character);
+          return create_token(TOKEN_NOT, current_line, current_horizontal_pos);
+        }
       case STATE_DOT:
         if (isdigit(character)) {
           if (string_new(&token_buffer, 16) != 0) {
@@ -548,40 +561,27 @@ Token get_next_token(void) {
           }
           continue;
         }
+
+        // If the character is not part of the identifier eg. return it back to
+        // the input stream
         unget_character(character);
+
+        // Special case for underscore
+        // "_" is not a valid identifier
         if (strcmp(token_buffer.data, "_") == 0) {
           string_free(&token_buffer);
-          error_exit(ERR_LEX,
-                     "Invalid identifier: '_' is not allowed as an identifier");
+          return create_token(TOKEN_UNDERSCORE, current_line,
+                              current_horizontal_pos);
         }
         TokenType type = keyword_token(token_buffer.data);
         Token token = create_token(type, current_line, current_horizontal_pos);
 
         if (type == TOKEN_IDENTIFIER) {
           token.value.str_value = token_buffer.data;
-
-          if (expecting_func_identifier) {
-            if (function_list == NULL) {
-              function_list = function_list_init();
-              if (function_list == NULL) {
-                error_exit(ERR_COMPILER_INTERNAL,
-                           "Failed to initialize function list");
-              }
-            }
-
-            if (function_list_add(function_list, token_buffer) !=
-                EXIT_SUCCESS) {
-              error_exit(ERR_COMPILER_INTERNAL,
-                         "Failed to add function name to list");
-            }
-
-            expecting_func_identifier = false;
-          }
         } else {
-          if (type == TOKEN_KW_DEF) {
-            expecting_func_identifier = true;
+          if (type == TOKEN_KW_TRUE || type == TOKEN_KW_FALSE) {
+            token.value.bool_value = (type == TOKEN_KW_TRUE);
           }
-
           string_free(&token_buffer);
         }
 
