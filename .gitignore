@@ -12,3 +12,10 @@ bin/
 /compile_commands.json
 .cache/
 ic26int-linux-x86_64
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.out
+*.toc
